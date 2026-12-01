@@ -8,7 +8,9 @@ const localDay = (d = new Date()) => d.toLocaleDateString('sv-SE');
 const addDays = (day, n) => { const d = new Date(day + 'T00:00:00'); d.setDate(d.getDate() + n); return localDay(d); };
 const label = day => { const d = new Date(day + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）`; };
 const short = day => day.slice(5).replace('-', '/');
+// /2026-12-01 はその日。/today（と /）は今日の日付のページの別名で、日付が変わればその日を開く。
 const dayFromPath = () => (/^\/(\d{4}-\d{2}-\d{2})$/.exec(location.pathname) || [])[1] || localDay();
+const onToday = () => !/^\/\d{4}-\d{2}-\d{2}$/.test(location.pathname);
 
 let day = dayFromPath(), todos = [];
 const map = $('map');
@@ -101,15 +103,16 @@ function show() {
   todos = []; render();
   loadTodos();
 }
-function go(next) {
-  if (next === day) return;
+function go(next, path = '/' + next) {
+  if (next === day && location.pathname === path) return;
+  const same = next === day;
   day = next;
-  history.pushState(null, '', '/' + day);
-  show();
+  history.pushState(null, '', path);
+  if (!same) show();
 }
 $('prev').onclick = () => go(addDays(day, -1));
 $('next').onclick = () => go(addDays(day, 1));
-$('today').onclick = () => go(localDay());
+$('today').onclick = () => go(localDay(), '/today');
 addEventListener('popstate', () => { day = dayFromPath(); show(); });
 // [ と ] で日を動かす（マップや入力欄の中では効かない）
 addEventListener('keydown', e => {
@@ -119,4 +122,9 @@ addEventListener('keydown', e => {
   if (e.key === ']') go(addDays(day, 1));
 });
 addEventListener('pagehide', () => map.flush?.());
+// /today を開いたまま日付が変わったら、新しい今日へ移る
+function followToday() { if (onToday() && localDay() !== day) { day = localDay(); show(); } }
+addEventListener('focus', followToday);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) followToday(); });
+setInterval(followToday, 60000);
 show();

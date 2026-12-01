@@ -12,11 +12,13 @@ export default defineConfig({
 		observability: {
 			enabled: true,
 		},
-		// ページと部品（mindmap-element）は静的アセット。/api/ と日付のページ（/2026-11-27）は Worker が受ける。
+		// ページと部品（mindmap-element）は静的アセット。/api/ と日付のページ（/2026-11-27）・/today は Worker が受ける。
 		assets: {
 			runWorkerFirst: [
 				"/api/*",
 				"/20*",
+				"/today",
+				"/today/",
 				"/authorize",
 				"/mcp",
 				"/token",

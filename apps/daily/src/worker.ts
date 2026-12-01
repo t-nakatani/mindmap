@@ -1,5 +1,5 @@
 // 日次 ToDo の入口。ページ（public/）は静的アセット、/api/ は人ごとの Durable Object（DailyStore）へ渡す。
-// 日付のページ（/2026-11-27）は index.html を返し、どの日を開くかはページが URL から決める。
+// 日付のページ（/2026-11-27）と今日の別名（/today）は index.html を返し、どの日を開くかはページが URL から決める。
 //
 // エージェント向けに /mcp（src/mcp.ts）を持つ。入口は OAuth（workers-oauth-provider、トークンは KV の OAUTH_KV）。
 // - /authorize: 許可の画面。Cloudflare Access の内側なので、Access を通った本人だけが許可できる
@@ -87,7 +87,7 @@ const app: ExportedHandler<Env & { OAUTH_PROVIDER: OAuthHelpers }> = {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/authorize') return authorize(request, env);
-    if (/^\/\d{4}-\d{2}-\d{2}\/?$/.test(url.pathname)) return env.ASSETS.fetch(new Request(new URL('/', url), request));
+    if (/^\/(\d{4}-\d{2}-\d{2}|today)\/?$/.test(url.pathname)) return env.ASSETS.fetch(new Request(new URL('/', url), request));
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     const w = await who(request, env);
     if ('error' in w) return Response.json({ error: w.error }, { status: w.status, headers: noStore });
