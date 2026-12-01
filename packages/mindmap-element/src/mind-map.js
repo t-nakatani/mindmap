@@ -551,37 +551,57 @@ function mount(host, root) {
   // 文字の編集中や入力欄、ページの文字を選んでいるときは、ふつうの文字のコピー・貼り付けにする。
   function textClipboard(e) {
     const t = tgt(e);
+    if (t === clipCatcher) return false;
     if (editingId || (t.closest && t.closest('input, textarea, .popover'))) return true;
     const s = window.getSelection();
     return !!(s && !s.isCollapsed && !editor.contains(s.anchorNode));
   }
-  // ⌘C・⌘X・⌘V は copy・cut・paste のイベントで受ける。イベントが来ないブラウザ向けに、キーを押した直後に代わりを走らせる。
-  let pendingClip = null;
+  // ⌘C・⌘X・⌘V は、ブラウザが出す copy・cut・paste のイベントだけで受ける。
+  // 文字の入らない場所にフォーカスがあると、ブラウザによってはイベントを出さない（Safari）。
+  // そこでキーを押した瞬間に、見えない textarea（clipCatcher）へフォーカスを移し、ブラウザ自身の
+  // コピー・貼り付けをそこで起こさせる。こうするとどのブラウザでもイベントが1回だけ届く。
+  // 以前は「イベントが来なければ代わりに貼る」タイマーを置いていたが、macOS の Chrome は
+  // ⌘V をメニュー経由で後から届けるため、タイマーとイベントの両方が走って二重に貼られた。
+  const clipCatcher = document.createElement('textarea');
+  clipCatcher.setAttribute('aria-hidden', 'true');
+  clipCatcher.tabIndex = -1;
+  clipCatcher.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none;resize:none;';
+  root.append(clipCatcher);
   function onClipKey(key) {
-    pendingClip = key;
-    setTimeout(() => {
-      if (pendingClip !== key) return;
-      pendingClip = null;
-      if (key === 'v') { if (clip) pasteTrees(clip.trees); return; }
-      const text = copySelected(key === 'x');
-      if (text !== null && navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
-    }, 0);
+    if (key === 'v') clipCatcher.value = '';
+    else {
+      // 何も選んでいなければ、ブラウザのふつうの動きに任せる
+      const text = copySelected(false);
+      if (text === null) return;
+      clipCatcher.value = text;
+    }
+    clipCatcher.focus({ preventScroll: true });
+    clipCatcher.select();
   }
+  // コピー・貼り付けが済んだら（イベントが来なかったときもキーを離したら）、部品へフォーカスを戻す
+  function releaseCatcher() {
+    if (root.activeElement === clipCatcher) host.focus({ preventScroll: true });
+    clipCatcher.value = '';
+  }
+  clipCatcher.addEventListener('keyup', releaseCatcher);
+  clipCatcher.addEventListener('blur', () => { clipCatcher.value = ''; });
   for (const type of ['copy', 'cut']) host.addEventListener(type, e => {
-    pendingClip = null;
     if (textClipboard(e)) return;
-    const text = copySelected(type === 'cut');
+    const caught = tgt(e) === clipCatcher;
+    const text = copySelected(type === 'cut' && !readOnly);
+    if (caught) setTimeout(releaseCatcher, 0);
     if (text === null) return;
     e.preventDefault();
     e.clipboardData.setData('text/plain', text);
   });
   host.addEventListener('paste', e => {
-    pendingClip = null;
-    if (readOnly || textClipboard(e)) return;
+    if (textClipboard(e)) return;
+    if (tgt(e) === clipCatcher) setTimeout(releaseCatcher, 0);
+    if (readOnly) { e.preventDefault(); return; }
     const text = e.clipboardData.getData('text/plain').replace(/\r\n/g, '\n');
     const trees = clip && text.trim() === clip.text.trim() ? clip.trees : parseOutline(text);
-    if (!trees.length) return;
     e.preventDefault();
+    if (!trees.length) return;
     pasteTrees(trees);
   });
 
