@@ -838,11 +838,11 @@ function mount(host, root) {
     draw();
     boardEditor.focus(); boardEditor.select();
   }
-  function finishBoardEdit(cancel = false) {
+  function finishBoardEdit(cancel = false, refocus = true) {
     if (!editingBoardId) return;
     const b = boardById(editingBoardId);
     editingBoardId = null;
-    boardEditor.style.display = 'none';
+    hideEditor(boardEditor, refocus);
     const name = boardEditor.value.replace(/[\r\n]/g, '').trim();
     if (!cancel && b && name && name !== b.name) { pushUndo(); b.name = name; commit(); } else requestDraw();
   }
@@ -852,7 +852,7 @@ function mount(host, root) {
     if (e.key === 'Enter') { e.preventDefault(); finishBoardEdit(); }
     else if (e.key === 'Escape') { e.preventDefault(); finishBoardEdit(true); }
   });
-  boardEditor.addEventListener('blur', () => finishBoardEdit());
+  boardEditor.addEventListener('blur', () => finishBoardEdit(false, false));
   function syncBoards() {
     for (const [id, e] of boardEls) if (!boardById(id)) { e.g.remove(); boardEls.delete(id); }
     for (const b of boards) {
@@ -1120,11 +1120,18 @@ function mount(host, root) {
     const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range);
     requestDraw();
   }
-  function finishEdit() {
+  // 入力欄を隠すと、フォーカスがページ（body）へ抜けて、次のキー（Enter で兄弟を足す など）が部品に届かない。
+  // 入力欄にフォーカスがあったときは、隠す前に部品へ戻す。ほかの場所を押して抜けたとき（blur）は戻さない。
+  function hideEditor(input, refocus) {
+    const had = refocus && root.activeElement === input;
+    input.style.display = 'none';
+    if (had) host.focus({ preventScroll: true });
+  }
+  function finishEdit(refocus = true) {
     if (!editingId) return;
     const n = nodes.get(editingId);
-    editor.style.display = 'none';
     editingId = null;
+    hideEditor(editor, refocus);
     if (!n) return;
     n.text = editor.textContent.replace(/[\r\n]/g, '').trim();
     // URL だけを書いたらリンクにする。題名はあとで読み込んで文字にする
@@ -1136,7 +1143,7 @@ function mount(host, root) {
   function cancelEdit() {
     if (!editingId) return;
     const n = nodes.get(editingId);
-    editor.style.display = 'none'; editingId = null;
+    editingId = null; hideEditor(editor, true);
     undoStack.pop();
     if (editOriginal === '' && (!isRoot(n) || roots().length > 1)) {
       // 新規に作って空のままやめた場合は消す。作成時の取り消し記録はそのまま残す。
@@ -1149,7 +1156,7 @@ function mount(host, root) {
     nodes.get(editingId).text = editor.textContent.replace(/[\r\n]/g, '');
     layout(); requestDraw();
   });
-  editor.addEventListener('blur', () => finishEdit());
+  editor.addEventListener('blur', () => finishEdit(false));
 
   // ---------- 座標 ----------
   function toWorld(clientX, clientY) {
