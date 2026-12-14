@@ -10,7 +10,8 @@
     "deploy": "mise exec -- cf deploy",
     "types": "mise exec -- cf workers types",
     "typecheck": "npm run types && tsc -p tsconfig.json",
-    "cli": "cargo run --release --quiet --manifest-path cli/Cargo.toml --"
+    "cli": "cargo run --release --quiet --manifest-path cli/Cargo.toml --",
+    "test": "node --test packages/*/test/*.test.mjs"
   },
   "engines": {
     "node": ">=23.6"
@@ -19,6 +20,7 @@
     "@types/node": "^26.6.5",
     "cf": "^1.0.0-beta.21",
     "esbuild": "^0.28.0",
+    "playwright": "^1.63.0",
     "typescript": "^7.0.2",
     "wrangler": "^4.152.0"
   },
