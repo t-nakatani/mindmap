@@ -9,10 +9,12 @@ const addDays = (day, n) => { const d = new Date(day + 'T00:00:00'); d.setDate(d
 const label = day => { const d = new Date(day + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）`; };
 const short = day => day.slice(5).replace('-', '/');
 // /2026-12-01 はその日。/today（と /）は今日の日付のページの別名で、日付が変わればその日を開く。
+// /long は日付をまたいで続く長期マップ（マップ名 daily-long）。
 const dayFromPath = () => (/^\/(\d{4}-\d{2}-\d{2})$/.exec(location.pathname) || [])[1] || localDay();
-const onToday = () => !/^\/\d{4}-\d{2}-\d{2}$/.test(location.pathname);
+const longFromPath = () => /^\/long\/?$/.test(location.pathname);
+const onToday = () => !longFromPath() && !/^\/\d{4}-\d{2}-\d{2}$/.test(location.pathname);
 
-let day = dayFromPath(), todos = [];
+let day = dayFromPath(), long = longFromPath(), todos = [];
 const map = $('map');
 
 // マップの高さ（覚えておく）
@@ -94,6 +96,19 @@ $('new').addEventListener('keydown', async e => {
 
 function show() {
   const today = localDay();
+  $('tab-day').setAttribute('aria-selected', String(!long));
+  $('tab-long').setAttribute('aria-selected', String(long));
+  $('prev').disabled = $('next').disabled = long;
+  $('today').hidden = long;
+  $('todos').hidden = long;
+  $('left').hidden = long;
+  if (long) {
+    $('title').textContent = '長期マップ';
+    document.title = '長期マップ — Daily';
+    map.setAttribute('root-title', '長期');
+    map.store = httpStore({ base: '/api/mindmap', name: 'daily-long' });
+    return;
+  }
   $('title').textContent = label(day);
   document.title = `${label(day)} — Daily`;
   $('today').toggleAttribute('aria-current', day === today);
@@ -104,20 +119,31 @@ function show() {
   loadTodos();
 }
 function go(next, path = '/' + next) {
-  if (next === day && location.pathname === path) return;
-  const same = next === day;
-  day = next;
+  if (!long && next === day && location.pathname === path) return;
+  const same = !long && next === day;
+  day = next; long = false;
   history.pushState(null, '', path);
   if (!same) show();
 }
+function goLong() {
+  if (long) return;
+  map.flush?.();
+  long = true;
+  history.pushState(null, '', '/long');
+  show();
+}
+$('tab-long').onclick = goLong;
+// 今日のタブは、長期を開く前に見ていた日へ戻る（今日なら /today）
+$('tab-day').onclick = () => { if (long) go(day, day === localDay() ? '/today' : '/' + day); };
 $('prev').onclick = () => go(addDays(day, -1));
 $('next').onclick = () => go(addDays(day, 1));
 $('today').onclick = () => go(localDay(), '/today');
-addEventListener('popstate', () => { day = dayFromPath(); show(); });
+addEventListener('popstate', () => { day = dayFromPath(); long = longFromPath(); show(); });
 // [ と ] で日を動かす（マップや入力欄の中では効かない）
 addEventListener('keydown', e => {
   const t = e.composedPath()[0];
   if (e.metaKey || e.ctrlKey || e.altKey || t.closest?.('input, textarea, [contenteditable], mind-map') || t === map) return;
+  if (long) return;
   if (e.key === '[') go(addDays(day, -1));
   if (e.key === ']') go(addDays(day, 1));
 });

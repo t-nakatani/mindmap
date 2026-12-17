@@ -9,10 +9,12 @@ const PROTOCOLS = ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26'];
 const WD = ['日', '月', '火', '水', '木', '金', '土'];
 
 const todayTokyo = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
-const label = (day: string) => { const d = new Date(day + 'T00:00:00Z'); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}（${WD[d.getUTCDay()]}）`; };
+const label = (day: string) => { if (day === 'long') return '長期'; const d = new Date(day + 'T00:00:00Z'); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}（${WD[d.getUTCDay()]}）`; };
 const mapName = (day: string) => `daily-${day}`;
 
 const DAY = { type: 'string', description: '日付（YYYY-MM-DD）。省くと今日（東京）' };
+// マップの道具だけは day に long を渡すと、日付をまたいで続く長期マップ（daily-long）を指す
+const MAP_DAY = { type: 'string', description: '日付（YYYY-MM-DD）か long（長期マップ）。省くと今日（東京）' };
 const TOOLS = [
   { name: 'todo_list', description: 'その日の ToDo の一覧。今日を見ると、前の日の未完了を持ち越す。', inputSchema: { type: 'object', properties: { day: DAY } },
     annotations: { readOnlyHint: true } },
@@ -21,16 +23,16 @@ const TOOLS = [
     properties: { id: { type: 'number' }, text: { type: 'string' }, done: { type: 'boolean' } }, required: ['id'] } },
   { name: 'todo_delete', description: 'ToDo を消す。', inputSchema: { type: 'object', properties: { id: { type: 'number' } }, required: ['id'] },
     annotations: { destructiveHint: true } },
-  { name: 'map_show', description: 'その日のマインドマップを箇条書きで見る。括弧の中がノードの ID。', inputSchema: { type: 'object', properties: { day: DAY } },
+  { name: 'map_show', description: 'その日のマインドマップ（day に long で長期マップ）を箇条書きで見る。括弧の中がノードの ID。', inputSchema: { type: 'object', properties: { day: MAP_DAY } },
     annotations: { readOnlyHint: true } },
   { name: 'map_op', description: [
-    'その日のマインドマップに操作を1つ当てる（マップが無ければ作る）。画面にはすぐ反映される。',
+    'その日のマインドマップ（day に long で長期マップ）に操作を1つ当てる（マップが無ければ作る）。画面にはすぐ反映される。',
     'ノードは ID（n6）、完全一致の名前、経路（中心/市場/海外）で指す。操作の前に map_show で名前と ID を確かめる。',
     'add {text, under?, after?, root?, url?} / rename {node, text} / move {node, under? | root:true, after?} / remove {node}（子ごと消える）',
     'layout {node, mode: both|right|left} / side {node, side: left|right} / collapse {node} / expand {node}',
     'import {text: Markdown の箇条書き, under?}（replace は使わない）/ link {node, url} / unlink {node}',
   ].join('\n'), inputSchema: { type: 'object', properties: {
-    day: DAY, op: { type: 'string', enum: [...OPS] },
+    day: MAP_DAY, op: { type: 'string', enum: [...OPS] },
     args: { type: 'object', description: '操作の引数（説明のとおり）', properties: {
       text: { type: 'string' }, node: { type: 'string' }, under: { type: 'string' }, after: { type: 'string' },
       root: { type: 'boolean' }, mode: { type: 'string' }, side: { type: 'string' }, url: { type: 'string' } } },
