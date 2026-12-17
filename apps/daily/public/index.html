@@ -100,6 +100,12 @@
   .chip:hover { background: var(--color-bg-hover); }
   .chip[aria-current="date"] { background: var(--color-bg-accent-subtle); border-color: var(--color-border-accent); color: var(--color-text-accent); cursor: default; }
   .spacer { flex: 1; }
+  .segment { display: inline-flex; padding: var(--space-2); border-radius: var(--radius-md); background: var(--color-bg-segment); margin-right: var(--space-8); }
+  .segment button { height: 28px; padding: 0 var(--space-12); border: 0; border-radius: var(--radius-sm); background: transparent;
+    color: var(--color-text-secondary); cursor: pointer; }
+  .segment button[aria-selected="true"] { background: var(--color-bg-segment-active); color: var(--color-text-primary); font-weight: 600; box-shadow: var(--shadow-control); cursor: default; }
+  .icon-btn:disabled { opacity: 0.35; cursor: default; }
+  .icon-btn:disabled:hover { background: var(--color-bg-control); }
   .muted { color: var(--color-text-secondary); font-size: 13px; }
 
   /* ---------- マインドマップ ---------- */
@@ -141,6 +147,10 @@
 <body>
 <div class="page">
   <header>
+    <div class="segment" role="tablist" aria-label="マップ">
+      <button role="tab" id="tab-day" aria-selected="true">今日</button>
+      <button role="tab" id="tab-long" aria-selected="false">長期</button>
+    </div>
     <button class="icon-btn" id="prev" title="前の日（[）" aria-label="前の日">←</button>
     <h1 id="title"></h1>
     <button class="icon-btn" id="next" title="次の日（]）" aria-label="次の日">→</button>
@@ -153,7 +163,7 @@
     <mind-map id="map"></mind-map>
     <div class="resize" id="resize" title="ドラッグで高さを変える"></div>
   </section>
-  <section class="todo-card">
+  <section class="todo-card" id="todos">
     <div class="todo-head"><h2>ToDo</h2><span class="muted" id="count"></span></div>
     <ul id="list"></ul>
     <div class="empty muted" id="empty" hidden>まだ何もありません</div>
