@@ -99,49 +99,21 @@
     border-radius: var(--radius-full); background: var(--color-bg-control); cursor: pointer; }
   .chip:hover { background: var(--color-bg-hover); }
   .chip[aria-current="date"] { background: var(--color-bg-accent-subtle); border-color: var(--color-border-accent); color: var(--color-text-accent); cursor: default; }
-  .spacer { flex: 1; }
   .segment { display: inline-flex; padding: var(--space-2); border-radius: var(--radius-md); background: var(--color-bg-segment); margin-right: var(--space-8); }
   .segment button { height: 28px; padding: 0 var(--space-12); border: 0; border-radius: var(--radius-sm); background: transparent;
     color: var(--color-text-secondary); cursor: pointer; }
   .segment button[aria-selected="true"] { background: var(--color-bg-segment-active); color: var(--color-text-primary); font-weight: 600; box-shadow: var(--shadow-control); cursor: default; }
   .icon-btn:disabled { opacity: 0.35; cursor: default; }
   .icon-btn:disabled:hover { background: var(--color-bg-control); }
-  .muted { color: var(--color-text-secondary); font-size: 13px; }
 
   /* ---------- マインドマップ ---------- */
   .map-card { background: var(--color-bg-panel); border: 1px solid var(--color-border-panel); border-radius: var(--radius-lg);
     box-shadow: var(--shadow-panel); overflow: hidden; }
-  mind-map { height: var(--map-height, 360px); }
+  mind-map { height: var(--map-height, max(360px, calc(100vh - 140px))); }
   .resize { height: var(--space-12); cursor: ns-resize; display: grid; place-items: center; touch-action: none;
     border-top: 1px solid var(--color-border-panel); }
   .resize::before { content: ""; width: 40px; height: 4px; border-radius: var(--radius-full); background: var(--color-border-control); }
 
-  /* ---------- ToDo ---------- */
-  .todo-card { margin-top: var(--space-16); background: var(--color-bg-panel); border: 1px solid var(--color-border-panel);
-    border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); padding: var(--space-8) 0; }
-  .todo-head { display: flex; align-items: baseline; gap: var(--space-8); padding: var(--space-8) var(--space-16); }
-  .todo-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
-  ul { list-style: none; margin: 0; padding: 0; }
-  li { display: flex; align-items: center; gap: var(--space-12); padding: var(--space-8) var(--space-16); min-height: var(--size-control); }
-  li:hover { background: var(--color-bg-hover); }
-  li input[type=checkbox] { width: var(--size-icon); height: var(--size-icon); accent-color: var(--color-bg-accent); margin: 0; flex: none; }
-  li .text { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; color: inherit; padding: var(--space-2) var(--space-4);
-    border-radius: var(--radius-xs); }
-  li .text:focus { background: var(--color-bg-control); outline: 1px solid var(--color-border-control); }
-  li.done .text { color: var(--color-text-secondary); text-decoration: line-through; }
-  li .meta { font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
-  li .del { visibility: hidden; border: 0; background: transparent; color: var(--color-text-secondary); cursor: pointer;
-    width: 24px; height: 24px; border-radius: var(--radius-sm); }
-  li:hover .del, li:focus-within .del { visibility: visible; }
-  li .del:hover { color: var(--color-text-danger); background: var(--color-bg-hover); }
-  .add { display: flex; align-items: center; gap: var(--space-12); padding: var(--space-8) var(--space-16); }
-  .add span { width: var(--size-icon); text-align: center; color: var(--color-text-secondary); }
-  .add input { flex: 1; border: 0; background: transparent; font: inherit; color: inherit; padding: var(--space-4); }
-  .add input::placeholder { color: var(--color-text-secondary); }
-  .add input:focus { outline: none; }
-  .empty { padding: var(--space-8) var(--space-16); }
-  .notice { margin-bottom: var(--space-16); padding: var(--space-12) var(--space-16); border-radius: var(--radius-md);
-    border: 1px solid var(--color-border-panel); background: var(--color-bg-panel); color: var(--color-text-danger); }
 </style>
 </head>
 <body>
@@ -155,19 +127,10 @@
     <h1 id="title"></h1>
     <button class="icon-btn" id="next" title="次の日（]）" aria-label="次の日">→</button>
     <button class="chip" id="today">今日</button>
-    <span class="spacer"></span>
-    <span class="muted" id="left"></span>
   </header>
-  <div class="notice" id="notice" hidden></div>
   <section class="map-card">
     <mind-map id="map"></mind-map>
     <div class="resize" id="resize" title="ドラッグで高さを変える"></div>
-  </section>
-  <section class="todo-card" id="todos">
-    <div class="todo-head"><h2>ToDo</h2><span class="muted" id="count"></span></div>
-    <ul id="list"></ul>
-    <div class="empty muted" id="empty" hidden>まだ何もありません</div>
-    <label class="add"><span>＋</span><input id="new" placeholder="ToDo を足す（Enter）" autocomplete="off"></label>
   </section>
 </div>
 <script type="module" src="/assets/main.js"></script>
