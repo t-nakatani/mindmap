@@ -15,9 +15,9 @@ before(async () => {
 });
 after(() => browser?.close());
 
-async function open() {
+async function open(attrs = '') {
   const page = await browser.newPage();
-  await page.setContent('<input id="outside"><mind-map id="map" style="display:block;height:500px"></mind-map>');
+  await page.setContent(`<input id="outside"><mind-map id="map" ${attrs} style="display:block;height:500px"></mind-map>`);
   await page.addScriptTag({ content: bundle });
   await page.evaluate(() => {
     MindMap.defineMindMap();
@@ -71,5 +71,33 @@ test('入力中にページのほかの入力欄を押したら、フォーカ�
   await page.keyboard.type('abc');
   await page.click('#outside');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'outside');
+  await page.close();
+});
+
+// 中心の子を3つ、キーで足す（Tab で中心の子を足して入力し、Esc で選択を外し、Tab で中心を選び直す）
+async function addThree(page, settle) {
+  await page.click('mind-map');
+  for (const t of ['a', 'b', 'c']) {
+    await page.keyboard.press('Tab');
+    await page.keyboard.type(t);
+    await page.keyboard.press('Enter');
+    await settle();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Tab');
+  }
+  return page.evaluate(() => m.map.nodes.filter(n => n.parentId).map(n => n.side));
+}
+
+test('default-layout="right" なら、中心の子はすべて右に足される', async () => {
+  const { page, settle } = await open('default-layout="right"');
+  assert.deepEqual(await addThree(page, settle), ['right', 'right', 'right']);
+  assert.equal(await page.evaluate(() => m.map.nodes.find(n => !n.parentId).layout), 'right');
+  await page.close();
+});
+
+test('default-layout が無ければ、中心の子は左右に振り分けられる', async () => {
+  const { page, settle } = await open();
+  const sides = await addThree(page, settle);
+  assert.ok(sides.includes('left') && sides.includes('right'), String(sides));
   await page.close();
 });

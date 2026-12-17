@@ -11,7 +11,8 @@
 //   save(map, baseVersion): Promise<{ ok: true, version } | { conflict: true, map, version } | { error }>
 //   subscribe?(cb: ({ map, version }) => void): () => void   ほかの場所での変更を受ける
 //   unfurl?(url): Promise<{ ok, title, site, description, image, icon } | null>   リンクの題名など
-// 属性: readonly（閲覧のみ）、root-title（空のマップの中心ノードの文字）
+// 属性: readonly（閲覧のみ）、root-title（空のマップの中心ノードの文字）、
+//   default-layout（right / left。配置を決めていないマップの配置。省くと両側）
 // イベント: mindmap-change（detail: { map }。保存の前に出す）
 // 見た目は CSS 変数（--color-*・--space-*・--radius-*）で外から変えられる。値は Figma「Mind Map — UI」の変数と同じ。
 //
@@ -30,6 +31,7 @@ function mount(host, root) {
   const tgt = e => (e.composedPath && e.composedPath()[0]) || e.target;
   let readOnly = host.hasAttribute('readonly');
   const rootTitle = () => host.getAttribute('root-title') || '中心テーマ';
+  const defaultLayout = () => { const v = host.getAttribute('default-layout'); return v === 'right' || v === 'left' ? v : 'both'; };
   const FONT_FAMILY = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Helvetica Neue", sans-serif';
   // 枝の色。値は CSS の --color-branch-1〜8（Figma の color/branch/1〜8）にあり、ライトとダークで同じ。
   const PALETTE = [1, 2, 3, 4, 5, 6, 7, 8].map(i => `var(--color-branch-${i})`);
@@ -217,7 +219,7 @@ function mount(host, root) {
   function nextColor(root) { return root.children.length % PALETTE.length; }
   // マップの配置。中心ノードの layout が both（両側）、right（右だけ）、left（左だけ）。
   // 右だけ・左だけのときは、中心ノードの子の side をすべてその向きに揃えておく。
-  function layoutOf(root) { return root.layout || 'both'; }
+  function layoutOf(root) { return root.layout || defaultLayout(); }
   function rootOf(n) { while (n.parentId) n = nodes.get(n.parentId); return n; }
   // 中心ノードに子を足すときの向き。両側なら少ない側、片側ならその側。
   function newSide(root) {
