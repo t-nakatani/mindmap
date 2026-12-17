@@ -68,6 +68,7 @@ function mount(host, root) {
   let selectedId = null;
   let editingId = null;
   let editOriginal = '';
+  let pastedLink = null; // 入力中に貼った題名つきのリンク {url, text}
   let view = { tx: 0, ty: 0, s: 1 };
   let undoStack = [], redoStack = [];
   let drag = null, pan = null;
@@ -483,6 +484,25 @@ function mount(host, root) {
     }
     return trees;
   }
+  // 写したものが題名つきのリンク1つだけ（ページやアプリでリンクを選んで写したとき）なら {url, text} を返す。
+  // text/plain が題名だけで URL を含まないことがあるので、text/html の <a> から読む。
+  // text/plain が URL だけのときは parseOutline・finishEdit がリンクにするので、ここでは扱わない。
+  function linkFromClipboard(dt) {
+    if (!dt) return null;
+    const plain = dt.getData('text/plain').trim();
+    if (cleanUrl(plain)) return null;
+    const html = dt.getData('text/html');
+    if (!html) return null;
+    let doc;
+    try { doc = new DOMParser().parseFromString(html, 'text/html'); } catch (e) { return null; }
+    const as = doc.querySelectorAll('a[href]');
+    if (as.length !== 1) return null;
+    const a = as[0], url = cleanUrl(a.getAttribute('href'));
+    const squash = t => (t || '').replace(/\s+/g, ' ').trim();
+    const text = squash(a.textContent);
+    if (!url || squash(doc.body.textContent) !== text) return null;
+    return { url, text: text === url || cleanUrl(text) ? '' : text };
+  }
   // 選択中のノードを写す。切り取りなら消す（最後の中心ノードと、閲覧のみの領域では消さずに写すだけ）。写した文字を返す。
   // 範囲選択のときは、選んだ枝とマップを上から順に写す（ボードは写さず、切り取りでも残す）。
   function copySelected(cut) {
@@ -599,7 +619,9 @@ function mount(host, root) {
     if (tgt(e) === clipCatcher) setTimeout(releaseCatcher, 0);
     if (readOnly) { e.preventDefault(); return; }
     const text = e.clipboardData.getData('text/plain').replace(/\r\n/g, '\n');
-    const trees = clip && text.trim() === clip.text.trim() ? clip.trees : parseOutline(text);
+    const link = linkFromClipboard(e.clipboardData);
+    const trees = clip && text.trim() === clip.text.trim() ? clip.trees
+      : link ? [{ text: link.text, url: link.url, children: [] }] : parseOutline(text);
     e.preventDefault();
     if (!trees.length) return;
     pasteTrees(trees);
@@ -1110,7 +1132,7 @@ function mount(host, root) {
     finishEdit();
     const n = nodes.get(id); if (!n) return;
     pushUndo();
-    editingId = id; editOriginal = fresh ? '' : n.text;
+    editingId = id; editOriginal = fresh ? '' : n.text; pastedLink = null;
     if (replaceWith !== null) n.text = replaceWith;
     editor.textContent = n.text;
     editor.style.display = 'block';
@@ -1134,9 +1156,11 @@ function mount(host, root) {
     hideEditor(editor, refocus);
     if (!n) return;
     n.text = editor.textContent.replace(/[\r\n]/g, '').trim();
-    // URL だけを書いたらリンクにする。題名はあとで読み込んで文字にする
+    // URL だけを書いたらリンクにする。題名はあとで読み込んで文字にする。
+    // 題名つきのリンクを貼った（pastedLink）なら、その題名を文字にする
     const url = cleanUrl(n.text);
-    if (url) { n.url = url; n.text = ''; }
+    if (url) { n.url = url; n.text = pastedLink && pastedLink.url === url ? pastedLink.text : ''; }
+    pastedLink = null;
     if (n.text === editOriginal && !url) undoStack.pop();
     commit();
   }
@@ -1157,6 +1181,32 @@ function mount(host, root) {
     layout(); requestDraw();
   });
   editor.addEventListener('blur', () => finishEdit(false));
+  // 入力欄はふつうの文字だけにする。ページやアプリから写したリンク（text/html の <a>）は、そのまま貼ると
+  // 題名だけの文字になってリンクが消えるので、URL として入れ、題名は覚えておいて入力を終えたときに文字にする。
+  editor.addEventListener('paste', e => {
+    if (!editingId || !e.clipboardData) return;
+    const link = linkFromClipboard(e.clipboardData);
+    const plain = e.clipboardData.getData('text/plain').replace(/[\r\n]+/g, ' ');
+    const sel = window.getSelection();
+    const rest = editor.textContent.length - (sel && !sel.isCollapsed && editor.contains(sel.anchorNode) ? sel.toString().length : 0);
+    e.preventDefault();
+    if (link && rest === 0) {
+      pastedLink = link;
+      insertPlain(link.url);
+    } else {
+      insertPlain(link && !plain.trim() ? link.text || link.url : plain);
+    }
+  });
+  function insertPlain(text) {
+    if (!text) return;
+    if (!document.execCommand('insertText', false, text)) {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount && editor.contains(sel.anchorNode)) {
+        const r = sel.getRangeAt(0); r.deleteContents(); r.insertNode(document.createTextNode(text)); r.collapse(false);
+      } else editor.append(text);
+      editor.dispatchEvent(new Event('input'));
+    }
+  }
 
   // ---------- 座標 ----------
   function toWorld(clientX, clientY) {
