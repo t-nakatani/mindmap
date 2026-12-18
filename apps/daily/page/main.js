@@ -57,55 +57,6 @@ function go(next, path = '/' + next) {
   day = next; long = false;
   history.pushState(null, '', path);
   if (!same) show();
-
-// ---------- 紐付け（マップの下）。データは /api/links、書くのはエージェント（MCP の link_set）。 ----------
-const STATUS = { wait: 'あなた待ち', work: '作業中', done: '完了' };
-const ORDER = { wait: 0, work: 1, done: 2 };
-let nodes = new Map(); // id → { text, depth1 }（中心のすぐ下の枝か）
-let links = [];
-const linkKey = () => long ? 'long' : day;
-function readNodes(m) {
-  const all = new Map((m?.nodes || []).map(n => [n.id, n]));
-  nodes = new Map([...all.values()].map(n => [n.id, { text: n.text, top: !!n.parentId && !all.get(n.parentId)?.parentId }]));
-}
-function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-function renderLinks() {
-  const rows = $('links-rows');
-  rows.replaceChildren(...[...links].sort((a, b) => ORDER[a.status] - ORDER[b.status]).map(l => {
-    const row = el('div', `link-row st-${l.status}`);
-    const name = nodes.get(l.node)?.text;
-    const pj = el('div', 'link-pj');
-    const head = l.url && /^https:\/\//.test(l.url) ? el('a', '', l.project) : el('span', '', l.project);
-    if (head.tagName === 'A') { head.href = l.url; head.target = '_blank'; head.rel = 'noopener'; }
-    pj.append(head);
-    if (l.title) pj.append(el('small', '', l.title));
-    row.append(el('span', 'link-dot'), el('span', name ? 'link-node' : 'link-node gone', name ?? 'マップに無いノード'), pj, el('span', 'link-status', STATUS[l.status] ?? l.status));
-    return row;
-  }));
-  const count = k => links.filter(l => l.status === k).length;
-  $('links-sum').textContent = links.length ? Object.keys(STATUS).map(k => `${STATUS[k]} ${count(k)}`).join('・') : '';
-  $('links-empty').hidden = links.length > 0;
-  const linked = new Set(links.map(l => l.node));
-  const un = [...nodes].filter(([id, n]) => n.top && !linked.has(id)).map(([, n]) => n.text);
-  $('links-un').hidden = !un.length;
-  $('links-un-sum').textContent = `紐付けなし ${un.length}件`;
-  $('links-un-list').textContent = un.join('、');
-}
-let loading = 0;
-async function loadLinks() {
-  const key = linkKey(), mine = ++loading;
-  const name = key === 'long' ? 'daily-long' : `daily-${key}`;
-  try {
-    const [lr, mr] = await Promise.all([fetch(`/api/links?day=${key}`), fetch(`/api/mindmap/map?name=${name}`)]);
-    if (mine !== loading) return;
-    links = lr.ok ? (await lr.json()).links : [];
-    readNodes(mr.ok ? await mr.json() : null);
-  } catch { if (mine !== loading) return; links = []; }
-  renderLinks();
-}
-map.addEventListener('mindmap-change', e => { readNodes(e.detail.map); renderLinks(); });
-addEventListener('focus', loadLinks);
-setInterval(() => { if (!document.hidden) loadLinks(); }, 60000);
 }
 function goLong() {
   if (long) return;
@@ -113,55 +64,6 @@ function goLong() {
   long = true;
   history.pushState(null, '', '/long');
   show();
-
-// ---------- 紐付け（マップの下）。データは /api/links、書くのはエージェント（MCP の link_set）。 ----------
-const STATUS = { wait: 'あなた待ち', work: '作業中', done: '完了' };
-const ORDER = { wait: 0, work: 1, done: 2 };
-let nodes = new Map(); // id → { text, depth1 }（中心のすぐ下の枝か）
-let links = [];
-const linkKey = () => long ? 'long' : day;
-function readNodes(m) {
-  const all = new Map((m?.nodes || []).map(n => [n.id, n]));
-  nodes = new Map([...all.values()].map(n => [n.id, { text: n.text, top: !!n.parentId && !all.get(n.parentId)?.parentId }]));
-}
-function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-function renderLinks() {
-  const rows = $('links-rows');
-  rows.replaceChildren(...[...links].sort((a, b) => ORDER[a.status] - ORDER[b.status]).map(l => {
-    const row = el('div', `link-row st-${l.status}`);
-    const name = nodes.get(l.node)?.text;
-    const pj = el('div', 'link-pj');
-    const head = l.url && /^https:\/\//.test(l.url) ? el('a', '', l.project) : el('span', '', l.project);
-    if (head.tagName === 'A') { head.href = l.url; head.target = '_blank'; head.rel = 'noopener'; }
-    pj.append(head);
-    if (l.title) pj.append(el('small', '', l.title));
-    row.append(el('span', 'link-dot'), el('span', name ? 'link-node' : 'link-node gone', name ?? 'マップに無いノード'), pj, el('span', 'link-status', STATUS[l.status] ?? l.status));
-    return row;
-  }));
-  const count = k => links.filter(l => l.status === k).length;
-  $('links-sum').textContent = links.length ? Object.keys(STATUS).map(k => `${STATUS[k]} ${count(k)}`).join('・') : '';
-  $('links-empty').hidden = links.length > 0;
-  const linked = new Set(links.map(l => l.node));
-  const un = [...nodes].filter(([id, n]) => n.top && !linked.has(id)).map(([, n]) => n.text);
-  $('links-un').hidden = !un.length;
-  $('links-un-sum').textContent = `紐付けなし ${un.length}件`;
-  $('links-un-list').textContent = un.join('、');
-}
-let loading = 0;
-async function loadLinks() {
-  const key = linkKey(), mine = ++loading;
-  const name = key === 'long' ? 'daily-long' : `daily-${key}`;
-  try {
-    const [lr, mr] = await Promise.all([fetch(`/api/links?day=${key}`), fetch(`/api/mindmap/map?name=${name}`)]);
-    if (mine !== loading) return;
-    links = lr.ok ? (await lr.json()).links : [];
-    readNodes(mr.ok ? await mr.json() : null);
-  } catch { if (mine !== loading) return; links = []; }
-  renderLinks();
-}
-map.addEventListener('mindmap-change', e => { readNodes(e.detail.map); renderLinks(); });
-addEventListener('focus', loadLinks);
-setInterval(() => { if (!document.hidden) loadLinks(); }, 60000);
 }
 $('tab-long').onclick = goLong;
 // 今日のタブは、長期を開く前に見ていた日へ戻る（今日なら /today）
