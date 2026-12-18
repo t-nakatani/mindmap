@@ -109,11 +109,34 @@
   /* ---------- マインドマップ ---------- */
   .map-card { background: var(--color-bg-panel); border: 1px solid var(--color-border-panel); border-radius: var(--radius-lg);
     box-shadow: var(--shadow-panel); overflow: hidden; }
-  mind-map { height: var(--map-height, max(360px, calc(100vh - 140px))); }
+  mind-map { height: var(--map-height, max(360px, calc(60vh - 80px))); }
   .resize { height: var(--space-12); cursor: ns-resize; display: grid; place-items: center; touch-action: none;
     border-top: 1px solid var(--color-border-panel); }
   .resize::before { content: ""; width: 40px; height: 4px; border-radius: var(--radius-full); background: var(--color-border-control); }
 
+  /* ---------- 紐付け（ノード ↔ Claude のプロジェクト・スレッド） ---------- */
+  .links { margin-top: var(--space-12); background: var(--color-bg-panel); border: 1px solid var(--color-border-panel);
+    border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); overflow: hidden; }
+  .links-head { display: flex; align-items: baseline; gap: var(--space-8); padding: var(--space-12) var(--space-16) var(--space-8); }
+  .links-head h2 { font-size: 14px; font-weight: 600; margin: 0; }
+  .links-head small, .links-empty { color: var(--color-text-secondary); }
+  .links-empty { padding: 0 var(--space-16) var(--space-12); margin: 0; }
+  .link-row { display: grid; grid-template-columns: var(--space-12) minmax(0, 1fr) minmax(0, 1.3fr) 6em; gap: var(--space-12);
+    align-items: center; padding: var(--space-8) var(--space-16); border-top: 1px solid var(--color-border-panel); }
+  .link-dot { width: var(--space-8); height: var(--space-8); border-radius: var(--radius-full); background: var(--status); }
+  .link-node { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .link-node.gone { color: var(--color-text-secondary); font-weight: 400; }
+  .link-pj a, .link-pj span { color: var(--color-text-link); text-decoration: none; }
+  .link-pj a:hover { text-decoration: underline; }
+  .link-pj small { display: block; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .link-status { text-align: right; font-size: 12px; font-weight: 600; color: var(--status); white-space: nowrap; }
+  .st-wait { --status: var(--color-text-danger); }
+  .st-work { --status: var(--color-text-accent); }
+  .st-done { --status: var(--color-branch-3); }
+  .links details { border-top: 1px solid var(--color-border-panel); padding: var(--space-8) var(--space-16); color: var(--color-text-secondary); }
+  .links summary { cursor: pointer; }
+  .links details p { margin: var(--space-8) 0 var(--space-2); color: var(--color-text-primary); }
+  @media (max-width: 640px) { .link-row { grid-template-columns: var(--space-12) minmax(0, 1fr) 6em; } .link-pj { grid-column: 2 / 4; grid-row: 2; } }
 </style>
 </head>
 <body>
@@ -131,6 +154,12 @@
   <section class="map-card">
     <mind-map id="map" default-layout="right"></mind-map>
     <div class="resize" id="resize" title="ドラッグで高さを変える"></div>
+  </section>
+  <section class="links" id="links" aria-labelledby="links-title">
+    <div class="links-head"><h2 id="links-title">紐付け</h2><small id="links-sum"></small></div>
+    <div id="links-rows"></div>
+    <p class="links-empty" id="links-empty" hidden>まだ紐付けはありません。</p>
+    <details id="links-un" hidden><summary id="links-un-sum"></summary><p id="links-un-list"></p></details>
   </section>
 </div>
 <script type="module" src="/assets/main.js"></script>
