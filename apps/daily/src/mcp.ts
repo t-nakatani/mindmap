@@ -37,6 +37,17 @@ const TOOLS = [
       text: { type: 'string' }, node: { type: 'string' }, under: { type: 'string' }, after: { type: 'string' },
       root: { type: 'boolean' }, mode: { type: 'string' }, side: { type: 'string' }, url: { type: 'string' } } },
   }, required: ['op'] } },
+  { name: 'link_list', description: 'その日（day に long で長期マップ）のノードと Claude のプロジェクト・スレッドの紐付けを見る。画面のマップの下に出る一覧と同じ。', inputSchema: { type: 'object', properties: { day: MAP_DAY } },
+    annotations: { readOnlyHint: true } },
+  { name: 'link_set', description: [
+    'マップのノードに、作業しているプロジェクトとスレッドを紐付ける（同じノードは上書き。状態だけ変えるときも全部渡す）。',
+    'node は ID（n6）か完全一致の名前。status は wait（Tomoya 待ち）・work（作業中）・done（完了）。url はスレッドの https の URL。',
+  ].join('\n'), inputSchema: { type: 'object', properties: {
+    day: MAP_DAY, node: { type: 'string' }, project: { type: 'string', description: 'プロジェクト名' },
+    title: { type: 'string', description: 'スレッド名（短く）' }, url: { type: 'string' },
+    status: { type: 'string', enum: ['wait', 'work', 'done'] } }, required: ['node', 'project', 'status'] } },
+  { name: 'link_remove', description: 'ノードの紐付けを外す。', inputSchema: { type: 'object', properties: { day: MAP_DAY, node: { type: 'string' } }, required: ['node'] },
+    annotations: { destructiveHint: true } },
 ];
 
 class ToolError extends Error {}
@@ -58,7 +69,36 @@ async function call(store: Store, name: string, a: Record<string, any>): Promise
     const lines = list.map(t => `- [${t.done ? 'x' : ' '}] ${t.text}  (id ${t.id}${t.carriedFrom ? `、${t.carriedFrom} から持ち越し` : ''}${t.carriedTo ? `、${t.carriedTo} へ持ち越し` : ''})`);
     return `${data.day} の ToDo（${list.filter(t => t.done).length} / ${list.length} 完了）\n${lines.join('\n')}`;
   };
+  const STATUS: Record<string, string> = { wait: 'Tomoya 待ち', work: '作業中', done: '完了' };
+  const links = (data: any, names: Map<string, string>) => {
+    const list = data.links as any[];
+    if (!list.length) return `${data.day} の紐付けはありません。`;
+    return `${data.day} の紐付け\n` + list.map(l => `- ${names.get(l.node) ?? '（マップに無いノード）'} (${l.node}) → ${l.project}${l.title ? `「${l.title}」` : ''}  ${STATUS[l.status] ?? l.status}${l.url ? `  ${l.url}` : ''}`).join('\n');
+  };
+  const nodeNames = async () => {
+    const r = await store(`/api/mindmap/map?name=${mapName(day)}`);
+    if (!r.ok) return new Map<string, string>();
+    const m = normalize((await r.json()) as MindMap);
+    return new Map(m.nodes.map(n => [n.id, n.text] as [string, string]));
+  };
   switch (name) {
+    case 'link_list': return links(await body(await store(`/api/links?day=${encodeURIComponent(day)}`)), await nodeNames());
+    case 'link_set': case 'link_remove': {
+      const names = await nodeNames();
+      const want = String(a.node ?? '');
+      let node = names.has(want) ? want : '';
+      if (!node) {
+        const hits = [...names].filter(([, t]) => t === want);
+        if (hits.length > 1) throw new ToolError(`「${want}」は複数あります。ID で指してください: ${hits.map(h => h[0]).join('、')}`);
+        node = hits[0]?.[0] ?? '';
+      }
+      if (!node && name === 'link_remove') node = want; // マップから消えたノードの紐付けも外せるように
+      if (!node) throw new ToolError(`ノード「${want}」が ${day} のマップにありません。map_show で確かめてください。`);
+      const res = name === 'link_set'
+        ? await send('PUT', '/api/links', { day, node, project: a.project, title: a.title, url: a.url, status: a.status })
+        : await send('DELETE', '/api/links', { day, node });
+      return links(await body(res), names);
+    }
     case 'todo_list': return todos(await body(await store(`/api/todos?day=${encodeURIComponent(day)}&today=${todayTokyo()}`)));
     case 'todo_add': return todos(await body(await send('POST', '/api/todos', { day, text: a.text })));
     case 'todo_update': return todos(await body(await send('PATCH', '/api/todos', { id: a.id, text: a.text, done: a.done })));

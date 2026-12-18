@@ -5,6 +5,9 @@
 // - POST   /api/todos    {day, text}            末尾に足す
 // - PATCH  /api/todos    {id, text?, done?}     直す
 // - DELETE /api/todos    {id}                   消す
+// - GET    /api/links?day=                       その日（か long）のノードとプロジェクト・スレッドの紐付け
+// - PUT    /api/links    {day, node, project, title?, url?, status}   紐付けを置く（同じノードは上書き）
+// - DELETE /api/links    {day, node}            紐付けを外す
 import { DurableObject } from 'cloudflare:workers';
 import { MindmapMaps, HttpError, json, readJson } from '@t-nakatani/mindmap-server';
 
@@ -25,6 +28,25 @@ function text(v: unknown): string {
 }
 const toTodo = (r: Row): Todo => ({ id: r.id, day: r.day, text: r.text, done: !!r.done, position: r.position, carriedFrom: r.carried_from, carriedTo: r.carried_to });
 
+export type LinkStatus = 'wait' | 'work' | 'done';
+export interface Link { day: string; node: string; project: string; title: string; url: string | null; status: LinkStatus; updatedAt: string }
+type LinkRow = { day: string; node: string; project: string; title: string; url: string | null; status: LinkStatus; updated_at: string };
+const STATUSES: LinkStatus[] = ['wait', 'work', 'done'];
+const linkDay = (v: unknown) => (v === 'long' ? 'long' : day(v));
+function short(v: unknown, what: string, max: number, required = true): string {
+  const s = String(v ?? '').replace(/[\r\n]+/g, ' ').trim();
+  if (required && !s) throw new HttpError(400, `${what}が空です`);
+  if (s.length > max) throw new HttpError(400, `${what}は ${max} 文字までです`);
+  return s;
+}
+function linkUrl(v: unknown): string | null {
+  if (v === undefined || v === null || v === '') return null;
+  const s = String(v);
+  if (!/^https:\/\//.test(s) || s.length > 2000) throw new HttpError(400, 'URL は https:// で始まるものだけです');
+  return s;
+}
+const toLink = (r: LinkRow): Link => ({ day: r.day, node: r.node, project: r.project, title: r.title, url: r.url, status: r.status, updatedAt: r.updated_at });
+
 export class DailyStore extends DurableObject<Env> {
   sql: SqlStorage;
   maps: MindmapMaps;
@@ -39,6 +61,10 @@ export class DailyStore extends DurableObject<Env> {
     this.sql.exec('CREATE INDEX IF NOT EXISTS todos_day ON todos (day, position)');
     // 持ち越しを済ませた日
     this.sql.exec('CREATE TABLE IF NOT EXISTS days (day TEXT PRIMARY KEY, opened_at TEXT NOT NULL)');
+    // マップのノードと Claude のプロジェクト・スレッドの紐付け（day は日付か long）
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS links (
+      day TEXT NOT NULL, node TEXT NOT NULL, project TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', url TEXT,
+      status TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (day, node))`);
   }
 
   list(d: string): Todo[] {
@@ -58,6 +84,10 @@ export class DailyStore extends DurableObject<Env> {
       this.sql.exec('UPDATE todos SET carried_to = ? WHERE id = ?', d, r.id);
     }
   }
+  links(d: string): Link[] {
+    return this.sql.exec<LinkRow>('SELECT * FROM links WHERE day = ? ORDER BY updated_at', d).toArray().map(toLink);
+  }
+
   nextPosition(d: string): number {
     return (this.sql.exec<{ p: number | null }>('SELECT MAX(position) AS p FROM todos WHERE day = ?', d).toArray()[0]?.p ?? -1) + 1;
   }
@@ -96,6 +126,28 @@ export class DailyStore extends DurableObject<Env> {
           // 持ち越した先を消したら、元の行は「持ち越し前」に戻す
           if (r.carried_from) this.sql.exec('UPDATE todos SET carried_to = NULL WHERE day = ? AND text = ? AND carried_to = ?', r.carried_from, r.text, r.day);
           return json(200, { day: r.day, todos: this.list(r.day) });
+        }
+      }
+      if (p === '/api/links') {
+        if (request.method === 'GET') {
+          const d = linkDay(url.searchParams.get('day'));
+          return json(200, { day: d, links: this.links(d) });
+        }
+        const body = await readJson(request);
+        const d = linkDay(body.day);
+        const node = short(body.node, 'ノード', 64);
+        if (request.method === 'PUT') {
+          const status = String(body.status ?? 'work') as LinkStatus;
+          if (!STATUSES.includes(status)) throw new HttpError(400, `状態は ${STATUSES.join('・')} のどれかです`);
+          this.sql.exec(`INSERT INTO links (day, node, project, title, url, status, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (day, node) DO UPDATE SET project = excluded.project, title = excluded.title, url = excluded.url,
+            status = excluded.status, updated_at = excluded.updated_at`,
+            d, node, short(body.project, 'プロジェクト', 100), short(body.title, 'スレッド名', 200, false), linkUrl(body.url), status, new Date().toISOString());
+          return json(200, { day: d, links: this.links(d) });
+        }
+        if (request.method === 'DELETE') {
+          this.sql.exec('DELETE FROM links WHERE day = ? AND node = ?', d, node);
+          return json(200, { day: d, links: this.links(d) });
         }
       }
       return json(404, { error: 'not found' });
