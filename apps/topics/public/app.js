@@ -43,7 +43,7 @@ function row(t) {
         <span class="meta"><span class="st ${esc(t.state)}">${esc(LABEL[t.state] || t.state)}</span>${t.mentions ? `通話${t.mentions}回` : ''}</span>
       </span>
     </button>
-    <button class="act" type="button" data-move="${esc(t.id)}" data-to="${finished ? 'wait' : 'done'}" style="background:${finished ? 'var(--reopen)' : 'var(--done)'}">${finished ? '再開' : '終わった'}</button>
+    <button class="act" type="button" data-move="${esc(t.id)}" data-to="${finished ? 'wait' : 'done'}" style="background:${finished ? 'var(--color-state-reopen)' : 'var(--color-state-done)'}">${finished ? '再開' : '終わった'}</button>
   </div>`;
 }
 function renderList() {
@@ -131,7 +131,7 @@ function renderDetail() {
     <div class="back"><button type="button" id="back"><svg width="12" height="20" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2 2 10l8 8"/></svg>${finished ? '終わった' : '進行中'}</button></div>
     <div class="scroll hs">
       <div class="dhead"><span class="mark ${esc(t.state)}" aria-hidden="true"></span><span class="st ${esc(t.state)}">${esc(LABEL[t.state])}</span>
-        <span style="color:var(--dim)">通話${t.log.length}回 · ${esc(since)} から</span></div>
+        <span style="color:var(--color-text-tertiary)">通話${t.log.length}回 · ${esc(since)} から</span></div>
       <h2>${esc(t.title)}</h2>
       ${t.conclusion || t.next ? `<div class="card">
         ${t.conclusion ? `<div><div class="k">いまの結論</div><div class="v">${esc(t.conclusion)}</div></div>` : ''}
@@ -149,15 +149,23 @@ function renderDetail() {
   $('#back').addEventListener('click', () => history.back());
   $('#toggle').addEventListener('click', () => move(t.id, finished ? 'wait' : 'done'));
 }
+let opening = 0; // 開いた順の番号。遅れて届いた前のトピックの応答で、今のトピックを上書きしないため
 async function openTopic(id, push = true) {
+  const mine = ++opening;
   if (push) history.pushState({ id }, '', `/t/${encodeURIComponent(id)}`);
   detail.classList.add('open'); detail.setAttribute('aria-hidden', 'false');
   const t = [...data.open, ...data.done].find((x) => x.id === id);
-  if (t) { current = { ...t, log: [] }; renderDetail(); }
-  try { current = await api(`/api/topics/${encodeURIComponent(id)}`); renderDetail(); }
-  catch (e) { detail.innerHTML = `<div class="back"><button type="button" onclick="history.back()">戻る</button></div><div class="err">${esc(e.message)}</div>`; }
+  current = t ? { ...t, log: [] } : null;
+  if (current) renderDetail(); else detail.innerHTML = '';
+  try {
+    const d = await api(`/api/topics/${encodeURIComponent(id)}`);
+    if (mine !== opening) return;
+    current = d; renderDetail();
+  } catch (e) {
+    if (mine !== opening) return;
+    detail.innerHTML = `<div class="back"><button type="button" onclick="history.back()">戻る</button></div><div class="err">${esc(e.message)}</div>`; }
 }
-function closeTopic() { detail.classList.remove('open'); detail.setAttribute('aria-hidden', 'true'); current = null; }
+function closeTopic() { opening++; detail.classList.remove('open'); detail.setAttribute('aria-hidden', 'true'); current = null; }
 addEventListener('popstate', () => { const m = location.pathname.match(/^\/t\/([^/]+)/); m ? openTopic(decodeURIComponent(m[1]), false) : closeTopic(); });
 
 // 左の端から右へ引いて戻る（スタンドアロンの PWA には OS の戻る操作がないため）

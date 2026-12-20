@@ -1,4 +1,4 @@
-// node --experimental-sqlite --experimental-strip-types --test apps/topics/test/
+// npm test（apps/topics で）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';

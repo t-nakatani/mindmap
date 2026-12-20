@@ -11,7 +11,7 @@
     "deploy": "npm run cf-link && mise exec -- cf deploy",
     "types": "npm run cf-link && mise exec -- cf workers types",
     "typecheck": "npm run types && tsc -p tsconfig.json",
-    "test": "node --experimental-sqlite --experimental-strip-types --test test/"
+    "test": "node --experimental-sqlite --experimental-strip-types --test test/*.test.ts"
   },
   "devDependencies": {
     "wrangler": "4.152.0"
