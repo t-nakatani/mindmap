@@ -1,0 +1,22 @@
+{
+  "name": "topics",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "トピック整理。音声の通話で話したトピックを、スレッドのように進行中と終わったで並べるスマホ向けの PWA。",
+  "scripts": {
+    "cf-link": "node -e \"const fs=require('fs');fs.mkdirSync('node_modules',{recursive:true});try{fs.symlinkSync('../../../node_modules/wrangler','node_modules/wrangler','dir')}catch(e){if(e.code!=='EEXIST')throw e}\"",
+    "dev": "npm run cf-link && mise exec -- cf dev",
+    "build": "npm run cf-link && mise exec -- cf build",
+    "deploy": "npm run cf-link && mise exec -- cf deploy",
+    "types": "npm run cf-link && mise exec -- cf workers types",
+    "typecheck": "npm run types && tsc -p tsconfig.json",
+    "test": "node --experimental-sqlite --experimental-strip-types --test test/"
+  },
+  "devDependencies": {
+    "wrangler": "4.152.0"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.4.0"
+  }
+}
