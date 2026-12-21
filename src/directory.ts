@@ -3,6 +3,7 @@
 //   まだログインしたことのない人に共有するときは、sub のないアカウントをメールアドレスだけで作り、初めてのログインで sub を結ぶ。
 // - 領域はマップの置き場で、Durable Object `space:<領域ID>` に入る。今は1人1領域。
 // - 共有は領域を閲覧者に読み取り専用で見せる。
+// - 公開リンクは、推測できないトークンから領域を引く索引だけを持つ。どのマップかは領域が持つ（名前の変更と削除が領域の中で済むように）。
 // 手元で認証なしのときは、領域は `local`（この `main` 自身）の1つだけで、共有はない。
 
 export const LOCAL_SPACE = 'local';
@@ -18,6 +19,14 @@ export function newId(prefix: string): string {
   for (const b of crypto.getRandomValues(new Uint8Array(12))) s += ID_ALPHABET[b & 31];
   return s;
 }
+
+/** 公開リンクのトークン。24 文字（120 ビット）で、総当たりでは当たらない。 */
+export function newToken(): string {
+  let s = '';
+  for (const b of crypto.getRandomValues(new Uint8Array(24))) s += ID_ALPHABET[b & 31];
+  return s;
+}
+export const TOKEN_RE = /^[a-z0-9]{24}$/;
 
 export function cleanEmail(v: unknown): string {
   const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
@@ -38,6 +47,19 @@ export class Directory {
     sql.exec(`CREATE TABLE IF NOT EXISTS shares (space_id TEXT NOT NULL, account_id TEXT NOT NULL, created_at INTEGER NOT NULL,
       PRIMARY KEY (space_id, account_id))`);
     sql.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    sql.exec('CREATE TABLE IF NOT EXISTS public_index (token TEXT PRIMARY KEY, space_id TEXT NOT NULL, created_at INTEGER NOT NULL)');
+  }
+
+  // ---------- 公開リンク（トークン → 領域） ----------
+
+  publicSpace(token: string): string | null {
+    return this.sql.exec<{ space_id: string }>('SELECT space_id FROM public_index WHERE token = ?', token).toArray()[0]?.space_id ?? null;
+  }
+  addPublic(token: string, spaceId: string) {
+    this.sql.exec('INSERT OR REPLACE INTO public_index (token, space_id, created_at) VALUES (?, ?, ?)', token, spaceId, Date.now());
+  }
+  removePublic(token: string) {
+    this.sql.exec('DELETE FROM public_index WHERE token = ?', token);
   }
 
   // ---------- アカウント ----------
