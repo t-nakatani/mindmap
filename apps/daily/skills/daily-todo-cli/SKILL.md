@@ -1,6 +1,6 @@
 ---
 name: daily-todo-cli
-description: Tomoya の日次 ToDo（daily-todo.tomoya-12.workers.dev）のその日のマインドマップ・長期マップ・ToDo を、読み取り専用の CLI `daily-todo` で読む。「今日のやること」「今日のマップ」「日次 ToDo」「長期マップ」「昨日何をやる予定だった？」など、本人の日々の予定や作業の文脈が役に立つときに使う。書き込みには使わない（書き込みは MCP コネクタ「日次TODO」の道具で行う）。
+description: ログインした本人の日次 ToDo（daily-todo.tomoya-12.workers.dev）のその日のマインドマップ・長期マップ・ToDo を、読み取り専用の CLI `daily-todo` で読む。「今日のやること」「今日のマップ」「日次 ToDo」「長期マップ」「昨日何をやる予定だった？」など、本人の日々の予定や作業の文脈が役に立つときに使う。書き込みには使わない（書き込みは MCP コネクタ「日次TODO」の道具で行う）。
 ---
 
 # 日次 ToDo CLI

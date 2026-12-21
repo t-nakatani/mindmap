@@ -41,7 +41,7 @@ const TOOLS = [
     annotations: { readOnlyHint: true } },
   { name: 'link_set', description: [
     'マップのノードに、作業しているプロジェクトとスレッドを紐付ける（同じノードは上書き。状態だけ変えるときも全部渡す）。',
-    'node は ID（n6）か完全一致の名前。status は wait（Tomoya 待ち）・work（作業中）・done（完了）。url はスレッドの https の URL。',
+    'node は ID（n6）か完全一致の名前。status は wait（本人待ち）・work（作業中）・done（完了）。url はスレッドの https の URL。',
   ].join('\n'), inputSchema: { type: 'object', properties: {
     day: MAP_DAY, node: { type: 'string' }, project: { type: 'string', description: 'プロジェクト名' },
     title: { type: 'string', description: 'スレッド名（短く）' }, url: { type: 'string' },
@@ -69,7 +69,7 @@ async function call(store: Store, name: string, a: Record<string, any>): Promise
     const lines = list.map(t => `- [${t.done ? 'x' : ' '}] ${t.text}  (id ${t.id}${t.carriedFrom ? `、${t.carriedFrom} から持ち越し` : ''}${t.carriedTo ? `、${t.carriedTo} へ持ち越し` : ''})`);
     return `${data.day} の ToDo（${list.filter(t => t.done).length} / ${list.length} 完了）\n${lines.join('\n')}`;
   };
-  const STATUS: Record<string, string> = { wait: 'Tomoya 待ち', work: '作業中', done: '完了' };
+  const STATUS: Record<string, string> = { wait: '本人待ち', work: '作業中', done: '完了' };
   const links = (data: any, names: Map<string, string>) => {
     const list = data.links as any[];
     if (!list.length) return `${data.day} の紐付けはありません。`;
@@ -160,7 +160,7 @@ async function one(m: any, store: Store): Promise<unknown | null> {
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
         capabilities: { tools: {} },
         serverInfo: SERVER,
-        instructions: 'Tomoya の日次 ToDo とその日のマインドマップ。日付は YYYY-MM-DD、省くと東京の今日。マップを触る前に map_show で名前と ID を確かめる。削除は頼まれたときだけ。',
+        instructions: 'ログインした本人の日次 ToDo とその日のマインドマップ。日付は YYYY-MM-DD、省くと東京の今日。マップを触る前に map_show で名前と ID を確かめる。削除は頼まれたときだけ。',
       });
     }
     case 'ping': return rpc(m.id, {});
