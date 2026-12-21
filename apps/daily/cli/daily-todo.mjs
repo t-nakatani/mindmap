@@ -3,7 +3,7 @@
 //
 // ログインはブラウザで行う。Worker がもう持っている OAuth（workers-oauth-provider、/register・/authorize・/token）を使い、
 // このコンピューターの 127.0.0.1 で返事を受ける（RFC 8252 のループバック、PKCE）。許可の画面は Cloudflare Access の内側なので、
-// Access を通った本人だけが許可できる。トークンは /mcp に Bearer で付け、MCP の道具（map_show・todo_list）を呼ぶ。
+// Access を通った本人だけが許可できる。トークンは /mcp に Bearer で付け、MCP の道具（map_show）を呼ぶ。
 // 認証情報は ~/.config/daily-todo/credentials.json（0600）。アクセストークンが切れたらリフレッシュトークンで取り直す。
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -236,10 +236,9 @@ function help() {
   daily-todo login [--no-browser]       ブラウザで許可してログインする
   daily-todo status                     ログインを確かめる
   daily-todo map [DAY] [--json]         その日のマインドマップ（DAY: YYYY-MM-DD・today・long）
-  daily-todo todos [DAY] [--json]       その日の ToDo
   daily-todo logout
 
-DAY を省くと東京の今日。
+DAY を省くと東京の今日。ToDo（やること）はマップのノードとして持つ。
 
 環境変数:
   DAILY_TODO_URL      接続先（既定 ${DEFAULT_URL}）
@@ -253,7 +252,7 @@ async function main() {
   if (cmd === 'status') return status();
   if (cmd === 'logout') return logout();
   if (cmd === 'map') return show('map_show', args, true);
-  if (cmd === 'todos') return show('todo_list', args, false);
+  if (cmd === 'todos') return show('map_show', args, true); // 前の ToDo の一覧は無くなった。ToDo はマップのノード
   help();
   if (cmd && !['help', '--help', '-h'].includes(cmd)) process.exitCode = 1;
 }

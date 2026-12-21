@@ -1,6 +1,6 @@
 // エージェント向けの MCP サーバー（Streamable HTTP、POST /mcp に JSON-RPC、返事は JSON）。
 // OAuth（src/worker.ts の OAuthProvider）を通ったリクエストだけが来る。ctx.props.email の人の Durable Object を読み書きする。
-// 道具は ToDo（一覧・追加・更新・削除）とマップ（箇条書きで見る・操作を当てる）。日付を省くと東京の今日。
+// 道具はマップ（箇条書きで見る・操作を当てる）と紐付け。やること（ToDo）はマップのノードとして持つ。日付を省くと東京の今日。
 import { newMap, outline, normalize, OPS } from '@t-nakatani/mindmap-core';
 import type { MindMap } from '@t-nakatani/mindmap-core';
 
@@ -16,13 +16,6 @@ const DAY = { type: 'string', description: '日付（YYYY-MM-DD）。省くと�
 // マップの道具だけは day に long を渡すと、日付をまたいで続く長期マップ（daily-long）を指す
 const MAP_DAY = { type: 'string', description: '日付（YYYY-MM-DD）か long（長期マップ）。省くと今日（東京）' };
 const TOOLS = [
-  { name: 'todo_list', description: 'その日の ToDo の一覧。今日を見ると、前の日の未完了を持ち越す。', inputSchema: { type: 'object', properties: { day: DAY } },
-    annotations: { readOnlyHint: true } },
-  { name: 'todo_add', description: 'ToDo を末尾に足す。', inputSchema: { type: 'object', properties: { day: DAY, text: { type: 'string', description: 'ToDo の文字（500 文字まで）' } }, required: ['text'] } },
-  { name: 'todo_update', description: 'ToDo の文字か完了を直す。id は todo_list の id。', inputSchema: { type: 'object',
-    properties: { id: { type: 'number' }, text: { type: 'string' }, done: { type: 'boolean' } }, required: ['id'] } },
-  { name: 'todo_delete', description: 'ToDo を消す。', inputSchema: { type: 'object', properties: { id: { type: 'number' } }, required: ['id'] },
-    annotations: { destructiveHint: true } },
   { name: 'map_show', description: 'その日のマインドマップ（day に long で長期マップ）を箇条書きで見る。括弧の中がノードの ID。', inputSchema: { type: 'object', properties: { day: MAP_DAY } },
     annotations: { readOnlyHint: true } },
   { name: 'map_op', description: [
@@ -63,12 +56,6 @@ async function call(store: Store, name: string, a: Record<string, any>): Promise
   };
   const send = (method: string, path: string, json: unknown) =>
     store(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(json) });
-  const todos = (data: any) => {
-    const list = data.todos as any[];
-    if (!list.length) return `${data.day} の ToDo はありません。`;
-    const lines = list.map(t => `- [${t.done ? 'x' : ' '}] ${t.text}  (id ${t.id}${t.carriedFrom ? `、${t.carriedFrom} から持ち越し` : ''}${t.carriedTo ? `、${t.carriedTo} へ持ち越し` : ''})`);
-    return `${data.day} の ToDo（${list.filter(t => t.done).length} / ${list.length} 完了）\n${lines.join('\n')}`;
-  };
   const STATUS: Record<string, string> = { wait: '本人待ち', work: '作業中', done: '完了' };
   const links = (data: any, names: Map<string, string>) => {
     const list = data.links as any[];
@@ -99,10 +86,6 @@ async function call(store: Store, name: string, a: Record<string, any>): Promise
         : await send('DELETE', '/api/links', { day, node });
       return links(await body(res), names);
     }
-    case 'todo_list': return todos(await body(await store(`/api/todos?day=${encodeURIComponent(day)}&today=${todayTokyo()}`)));
-    case 'todo_add': return todos(await body(await send('POST', '/api/todos', { day, text: a.text })));
-    case 'todo_update': return todos(await body(await send('PATCH', '/api/todos', { id: a.id, text: a.text, done: a.done })));
-    case 'todo_delete': return todos(await body(await send('DELETE', '/api/todos', { id: a.id })));
     case 'map_show': {
       const r = await store(`/api/mindmap/map?name=${mapName(day)}`);
       if (r.status === 404) return `${day} のマップはまだありません（map_op の add で作れます。中心は「${label(day)}」）。`;
@@ -160,7 +143,7 @@ async function one(m: any, store: Store): Promise<unknown | null> {
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
         capabilities: { tools: {} },
         serverInfo: SERVER,
-        instructions: 'ログインした本人の日次 ToDo とその日のマインドマップ。日付は YYYY-MM-DD、省くと東京の今日。マップを触る前に map_show で名前と ID を確かめる。削除は頼まれたときだけ。',
+        instructions: 'ログインした本人の日次マインドマップ。ToDo・やることはマップのノードのこと（「ToDo を見て」は map_show、「ToDo を足して」は map_op の add）。日付は YYYY-MM-DD、省くと東京の今日。マップを触る前に map_show で名前と ID を確かめる。削除は頼まれたときだけ。',
       });
     }
     case 'ping': return rpc(m.id, {});
