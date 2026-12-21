@@ -39,7 +39,7 @@ button{font:inherit;padding:8px 16px;border-radius:8px;border:1px solid #cfcbc2;
 <p>${d.clientDomain ? `発行元: <strong>${escape(d.clientDomain)}</strong>` : 'このアプリは自分で登録したもので、名前は確かめられていません。'}<br>
 トークンの送り先: <strong>${escape(d.redirectHost)}</strong></p>
 ${d.redirectIsLoopback ? '<p class="warn">送り先はこのコンピューターの中のアプリです。自分で今ログインを始めたときだけ許可してください。</p>' : ''}
-<p class="muted">${escape(email)} として、ToDo とその日のマインドマップを読み書きできるようになります。</p>
+<p class="muted">${escape(email)} として、日次マップ（ToDo はマップのノード）を読み書きできるようになります。</p>
 <form method="post"><input type="hidden" name="handle" value="${escape(handle)}">
 <button class="ok" name="decision" value="approve">許可する</button> <button name="decision" value="deny">やめる</button></form></html>`;
 }

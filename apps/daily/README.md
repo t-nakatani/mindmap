@@ -1,14 +1,14 @@
 # 日次 ToDo（apps/daily）
 
-1日1ページ（`/2026-11-27`）に `<mind-map>`（`packages/mindmap-element`）を出す。ToDo は画面から外した（2026-12-17）。データと API・MCP の道具は残っている。マインドマップ本体の API やログインには頼らず、自分の Worker と Durable Object に保存する。部品を使う側の最初の例。
+1日1ページ（`/2026-11-27`）に `<mind-map>`（`packages/mindmap-element`）を出す。ToDo は画面から外し（2026-12-17）、API・MCP の道具・CLI からも外した（2026-12-21）。ToDo（やること）はマップのノードとして持つ。前の ToDo の表は Durable Object に残っているが読み書きしない。マインドマップ本体の API やログインには頼らず、自分の Worker と Durable Object に保存する。部品を使う側の最初の例。
 
 - `src/worker.ts`: 入口。日付のパスはページを返す。`/api/*` は Cloudflare Access で人を確かめ、人ごとの Durable Object（`user:<email>`）へ渡す。書き込みは同一オリジンだけ。
 - `src/access.ts`: Access の JWT（`Cf-Access-Jwt-Assertion`）の確認。secret `ACCESS_TEAM_DOMAIN`（例 `https://xxx.cloudflareaccess.com`）と `ACCESS_AUD` が要る。手元（127.0.0.1）で未設定なら `local` の1人として動く。
-- `src/mcp.ts`: エージェント向けの MCP サーバー（`POST /mcp`、Streamable HTTP の JSON 応答）。道具は `todo_list`・`todo_add`・`todo_update`・`todo_delete`・`map_show`・`map_op`（mindmap-core の操作）・`link_list`・`link_set`・`link_remove`。日付を省くと東京の今日。
+- `src/mcp.ts`: エージェント向けの MCP サーバー（`POST /mcp`、Streamable HTTP の JSON 応答）。道具は `map_show`・`map_op`（mindmap-core の操作）・`link_list`・`link_set`・`link_remove`。日付を省くと東京の今日。
 - MCP の入口は OAuth（`@cloudflare/workers-oauth-provider`、KV `OAUTH_KV`）。許可の画面 `/authorize` は Access の内側なので、Access を通った本人だけが許可できる。`/mcp`・`/token`・`/register`・`/.well-known/*` は Access のバイパス用アプリで外に出し、`/mcp` はトークンで本人を確かめる。claude.ai には `https://daily-todo.tomoya-12.workers.dev/mcp` をカスタムコネクタとして足す。
-- `cli/daily-todo.mjs`: エージェント向けの読み取り専用 CLI `daily-todo`（依存なし、Node 18 以上）。`daily-todo login` でブラウザが開き、「許可する」を押すとログインできる。中身は上の OAuth を使う手元のアプリで、127.0.0.1 の空いたポートで返事を受ける（PKCE）。トークンは `~/.config/daily-todo/credentials.json`（0600）に置き、切れたらリフレッシュトークンで取り直す。読むのは `/mcp` の `map_show`・`todo_list`。サーバー側の変更は要らない。エージェント向けの説明は `skills/daily-todo-cli/SKILL.md`。
+- `cli/daily-todo.mjs`: エージェント向けの読み取り専用 CLI `daily-todo`（依存なし、Node 18 以上）。`daily-todo login` でブラウザが開き、「許可する」を押すとログインできる。中身は上の OAuth を使う手元のアプリで、127.0.0.1 の空いたポートで返事を受ける（PKCE）。トークンは `~/.config/daily-todo/credentials.json`（0600）に置き、切れたらリフレッシュトークンで取り直す。読むのは `/mcp` の `map_show`。サーバー側の変更は要らない。エージェント向けの説明は `skills/daily-todo-cli/SKILL.md`。
 - 紐付け: マップの下に、ノードと Claude のプロジェクト・スレッドの紐付け（状態つき）を一覧で出す。データは `/api/links`（日付か `long` ごと、ノード ID が鍵）。書くのはエージェントで、MCP の道具 `link_list`・`link_set`・`link_remove` を使う。画面は見るだけ。
-- `src/store.ts`: `DailyStore`。マップは `MindmapMaps`（`/api/mindmap/*`、マップ名 `daily-YYYY-MM-DD`）、ToDo は自前の表（`/api/todos`）。今日を開くと、前の日の未完了を持ち越す。
+- `src/store.ts`: `DailyStore`。マップは `MindmapMaps`（`/api/mindmap/*`、マップ名 `daily-YYYY-MM-DD`）、紐付けは自前の表（`/api/links`）。
 - `public/index.html`・`page/main.js`: ページ。`main.js` は部品をパッケージ `@t-nakatani/mindmap-element` として読み、`npm run page`（esbuild）で `public/assets/main.js` にまとめる（まとめたものはコミットしない）。dev・build・deploy は先にこれを行う。
 
 ```sh
@@ -23,5 +23,5 @@ CLI を入れる（このクローンを指すリンクを置く）:
 ln -sf "$PWD/cli/daily-todo.mjs" ~/.local/bin/daily-todo
 ln -sfn "$PWD/skills/daily-todo-cli" ~/.claude/skills/daily-todo-cli
 daily-todo login
-daily-todo map            # 今日のマップ。map long・map 2026-12-17・todos も使える
+daily-todo map            # 今日のマップ。map long・map 2026-12-17 も使える
 ```
