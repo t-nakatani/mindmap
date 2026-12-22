@@ -109,7 +109,7 @@ export function normalize(map: MindMap): MindMap {
     delete map.rootId; delete map.rootPos;
   }
   if (map) for (const n of map.nodes) {
-    if (n.parentId) { n.dx = 0; n.dy = 0; }
+    if (n.parentId) { n.dx = 0; n.dy = 0; } else delete n.done;
     delete n.pinned;
     if (n.url !== undefined) { const u = cleanUrl(n.url); if (u) n.url = u; else delete n.url; }
   }
@@ -290,6 +290,7 @@ export function makeRoot(map: MindMap, n: MapNode): void {
   const pos = nextRootPos(map);
   detach(map, n);
   Object.assign(n, { parentId: null, side: 'right', colorIndex: 0 }, pos);
+  delete n.done;
   const byId = index(map);
   n.children.forEach((id, i) => Object.assign(byId.of(id), { side: i % 2 ? 'left' : 'right', colorIndex: i % 8 }));
 }
