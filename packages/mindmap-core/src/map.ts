@@ -18,6 +18,8 @@ export interface MapNode {
   layout?: Layout;
   /** リンク先（http か https）。あれば画面はサイトのアイコンとページの題名で表示する。 */
   url?: string;
+  /** 完了の印。画面ではチェックを付けて灰色にする。中心ノードには付けない。 */
+  done?: boolean;
   /** 自由に置けた頃の印。読み込むときに外す。 */
   pinned?: boolean;
 }
@@ -302,6 +304,7 @@ export function outline(map: MindMap, { withIds = false, from = null }: { withId
     if (withIds) {
       const marks: string[] = [];
       if (!n.parentId) marks.push('中心', '配置:' + LAYOUTS[layoutOf(n)]);
+      if (n.done) marks.push('完了');
       if (n.collapsed) marks.push(`折りたたみ:${subtree(map, n).length - 1}`);
       if (n.url) marks.push('リンク:' + n.url);
       line += `  (${n.id}${marks.length ? ' ' + marks.join(' ') : ''})`;
