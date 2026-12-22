@@ -6,7 +6,7 @@ const STATE = { type: 'string', enum: ['me', 'wait', 'done', 'drop'], descriptio
 const LABEL: Record<string, string> = { me: '要対応', wait: '検討中', done: '決定', drop: '見送り' };
 
 const TOOLS = [
-  { name: 'topic_list', description: 'トピックの一覧（進行中と終わった）。登録の前に、同じ話題が既にないかをこれで確かめる。',
+  { name: 'topic_list', description: 'トピックの一覧（進行中と完了）。登録の前に、同じ話題が既にないかをこれで確かめる。',
     inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } },
   { name: 'topic_get', description: '1件のトピックと経緯（話題が出た通話ごとの一言）を見る。id は topic_list の id。',
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, annotations: { readOnlyHint: true } },
@@ -14,7 +14,7 @@ const TOOLS = [
     'トピックを作るか直す。id を渡すとそのトピック、無ければ同じ題名のトピックを直し、どちらも無ければ作る。渡さない欄はそのまま。',
     '通話で話したトピックごとに1回呼ぶ。mention に、その通話で Tomoya が話した言葉をそのまま短く（言い換えない）入れる。これが画面で思い出す手がかりになる。',
     'title は Tomoya の言葉に近い短い題名（30字程度）。conclusion はいまの結論、next は次にやること（無ければ空）。',
-    '終わったトピックに mention を足すと、state を渡さなければ検討中に戻る。',
+    '完了したトピックに mention を足すと、state を渡さなければ検討中に戻る。',
   ].join('\n'), inputSchema: { type: 'object', properties: {
     id: { type: 'string' }, title: { type: 'string' }, state: STATE,
     conclusion: { type: 'string' }, next: { type: 'string' },
@@ -51,7 +51,7 @@ async function call(store: Store, name: string, a: Record<string, any>): Promise
   switch (name) {
     case 'topic_list': {
       const { open, done } = await body(await store('/api/topics'));
-      return `進行中（${open.length}）\n${open.map(line).join('\n') || '- なし'}\n終わった（${done.length}）\n${done.map(line).join('\n') || '- なし'}`;
+      return `進行中（${open.length}）\n${open.map(line).join('\n') || '- なし'}\n完了（${done.length}）\n${done.map(line).join('\n') || '- なし'}`;
     }
     case 'topic_get': return detail(await body(await store(`/api/topics/${id}`)));
     case 'topic_upsert': {

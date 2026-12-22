@@ -1,7 +1,7 @@
 {
   "name": "トピック整理",
   "short_name": "トピック",
-  "description": "通話で話したトピックを、進行中と終わったで並べる",
+  "description": "通話で話したトピックを、進行中と完了で並べる",
   "lang": "ja",
   "start_url": "/",
   "scope": "/",

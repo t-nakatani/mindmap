@@ -3,8 +3,8 @@
 //
 // トピックは Claude のスレッドのような1件の話題。通話をまたいで続き、状態は4つ:
 //   me（要対応：自分が動く） / wait（検討中） … 進行中
-//   done（決定） / drop（見送り）              … 終わった
-// 話題が出た通話ごとに「経緯」（mentions）を1行足す。終わったトピックに経緯が足されると、検討中に戻る。
+//   done（決定） / drop（見送り）              … 完了
+// 話題が出た通話ごとに「経緯」（mentions）を1行足す。完了したトピックに経緯が足されると、検討中に戻る。
 
 export type State = 'me' | 'wait' | 'done' | 'drop';
 export const STATES: State[] = ['me', 'wait', 'done', 'drop'];
@@ -88,7 +88,7 @@ const newId = () => 't' + crypto.getRandomValues(new Uint32Array(2)).reduce((s, 
 
 /**
  * トピックを作るか直す。id があればそれを、無ければ同じ題名のトピックを直し、どちらも無ければ作る。
- * 渡さなかった欄はそのまま。mention を渡すと経緯を1行足す（終わったトピックは、state を渡さなければ検討中に戻る）。
+ * 渡さなかった欄はそのまま。mention を渡すと経緯を1行足す（完了したトピックは、state を渡さなければ検討中に戻る）。
  */
 export function upsert(sql: Sql, input: UpsertInput, now = new Date().toISOString()): TopicDetail {
   let id = input.id ? str(input.id, 'id', 40, true) : '';
@@ -126,7 +126,7 @@ export function upsert(sql: Sql, input: UpsertInput, now = new Date().toISOStrin
   return get(sql, id);
 }
 
-/** 画面のスワイプから。進行中⇄終わった。 */
+/** 画面のスワイプから。進行中⇄完了。 */
 export function setState(sql: Sql, id: string, s: unknown, now = new Date().toISOString()): TopicDetail {
   const st = state(s);
   if (!sql(`SELECT 1 FROM topics WHERE id = ?`, id).length) throw new TopicError(404, `トピックがありません: ${id}`);

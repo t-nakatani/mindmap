@@ -1,6 +1,6 @@
 // トピック整理の画面。依存なし。データは /api/topics（Worker → 人ごとの Durable Object）。
-// 一覧は「進行中」「終わった」の2ページを横に並べ、上の切り替えか左右フリック（scroll-snap）で移る。
-// 行を左へスワイプすると「終わった」（終わった側では「再開」）のボタンが出る。押すと経緯の画面が右から重なる。
+// 一覧は「進行中」「完了」の2ページを横に並べ、上の切り替えか左右フリック（scroll-snap）で移る。
+// 行を左へスワイプすると「完了」（完了側では「再開」）のボタンが出る。押すと経緯の画面が右から重なる。
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const LABEL = { me: '要対応', wait: '検討中', done: '決定', drop: '見送り' };
@@ -43,15 +43,15 @@ function row(t) {
         <span class="meta"><span class="st ${esc(t.state)}">${esc(LABEL[t.state] || t.state)}</span>${t.mentions ? `通話${t.mentions}回` : ''}</span>
       </span>
     </button>
-    <button class="act" type="button" data-move="${esc(t.id)}" data-to="${finished ? 'wait' : 'done'}" style="background:${finished ? 'var(--color-state-reopen)' : 'var(--color-state-done)'}">${finished ? '再開' : '終わった'}</button>
+    <button class="act" type="button" data-move="${esc(t.id)}" data-to="${finished ? 'wait' : 'done'}" style="background:${finished ? 'var(--color-state-reopen)' : 'var(--color-state-done)'}">${finished ? '再開' : '完了'}</button>
   </div>`;
 }
 function renderList() {
   const page = (list, hint, empty) => (list.length ? list.map(row).join('') + `<div class="hint">${hint}</div>` : `<div class="empty">${empty}</div>`);
-  $('#page-open').innerHTML = page(data.open, '行を左へスワイプすると「終わった」に移せます。押すと経緯が開きます。', '進行中のトピックはありません');
-  $('#page-done').innerHTML = page(data.done, '話がまた出たら、自動で進行中に戻ります。', '終わったトピックはまだありません');
+  $('#page-open').innerHTML = page(data.open, '行を左へスワイプすると「完了」に移せます。押すと経緯が開きます。', '進行中のトピックはありません');
+  $('#page-done').innerHTML = page(data.done, '話がまた出たら、自動で進行中に戻ります。', '完了したトピックはまだありません');
   $('#tab-open').textContent = `進行中 ${data.open.length}`;
-  $('#tab-done').textContent = `終わった ${data.done.length}`;
+  $('#tab-done').textContent = `完了 ${data.done.length}`;
   const latest = [...data.open, ...data.done].map((t) => t.lastAt).sort().pop();
   $('#sub').textContent = latest ? `最後に話した ${stamp(latest)}` : '';
 }
@@ -79,7 +79,7 @@ async function move(id, to) {
     const d = await api(`/api/topics/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ state: to }) });
     if (current?.id === id) { current = d; renderDetail(); }
     await load();
-    toast(`「${t.title}」を${isOpen(to) ? '進行中に戻しました' : '終わったにしました'}`);
+    toast(`「${t.title}」を${isOpen(to) ? '進行中に戻しました' : '完了にしました'}`);
   } catch (e) { toast(e.message, false); }
 }
 pager.addEventListener('click', (e) => {
@@ -128,7 +128,7 @@ function renderDetail() {
   const finished = !isOpen(t.state);
   const since = t.log.length ? stamp(t.log[t.log.length - 1].at) : stamp(t.createdAt);
   detail.innerHTML = `
-    <div class="back"><button type="button" id="back"><svg width="12" height="20" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2 2 10l8 8"/></svg>${finished ? '終わった' : '進行中'}</button></div>
+    <div class="back"><button type="button" id="back"><svg width="12" height="20" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2 2 10l8 8"/></svg>${finished ? '完了' : '進行中'}</button></div>
     <div class="scroll hs">
       <div class="dhead"><span class="mark ${esc(t.state)}" aria-hidden="true"></span><span class="st ${esc(t.state)}">${esc(LABEL[t.state])}</span>
         <span style="color:var(--color-text-tertiary)">通話${t.log.length}回 · ${esc(since)} から</span></div>
@@ -144,7 +144,7 @@ function renderDetail() {
     </div>
     <div class="bar">
       <a class="sec" ${t.threadUrl ? `href="${esc(t.threadUrl)}" target="_blank" rel="noopener"` : 'aria-disabled="true"'}>スレッドを開く</a>
-      <button type="button" class="pri${finished ? ' reopen' : ''}" id="toggle">${finished ? '進行中に戻す' : '終わったにする'}</button>
+      <button type="button" class="pri${finished ? ' reopen' : ''}" id="toggle">${finished ? '進行中に戻す' : '完了にする'}</button>
     </div>`;
   $('#back').addEventListener('click', () => history.back());
   $('#toggle').addEventListener('click', () => move(t.id, finished ? 'wait' : 'done'));

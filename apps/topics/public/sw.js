@@ -1,7 +1,7 @@
 // オフラインでも最後に見た一覧を出すための service worker。
 // 画面の骨組みは「キャッシュを返しつつ裏で取り直す」、/api/topics の GET は「ネットを先に、だめならキャッシュ」。
 // Cloudflare Access のログインへ飛ばされる応答（リダイレクト）はキャッシュしない。
-const CACHE = 'topics-v1';
+const CACHE = 'topics-v2';
 const SHELL = ['/', '/app.js', '/manifest.webmanifest', '/icon.svg', '/icon-180.png', '/icon-192.png'];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {})); self.skipWaiting(); });

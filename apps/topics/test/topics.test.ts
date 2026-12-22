@@ -42,7 +42,7 @@ test('渡さない欄はそのまま', () => {
   assert.equal(b.next, '次');
 });
 
-test('終わったトピックに経緯が足されると検討中に戻る。state を渡せばそれに従う', () => {
+test('完了したトピックに経緯が足されると検討中に戻る。state を渡せばそれに従う', () => {
   const sql = db(); migrate(sql);
   const a = upsert(sql, { title: 'A', state: 'done' });
   assert.equal(list(sql).done.length, 1);

@@ -1,9 +1,9 @@
 // 1人分のトピック。中身の操作は src/topics.ts にあり、ここは HTTP の口と SQLite のつなぎだけ。
 //
-// - GET    /api/topics           進行中と終わったの一覧 {open, done}
+// - GET    /api/topics           進行中と完了の一覧 {open, done}
 // - GET    /api/topics/:id       1件と経緯
 // - POST   /api/topics           作るか直す（MCP の topic_upsert が使う）。本文は topics.ts の UpsertInput
-// - PATCH  /api/topics/:id       {state}  画面のスワイプ（進行中⇄終わった）
+// - PATCH  /api/topics/:id       {state}  画面のスワイプ（進行中⇄完了）
 // - DELETE /api/topics/:id       消す（MCP の topic_delete が使う）
 import { DurableObject } from 'cloudflare:workers';
 import { migrate, list, get, upsert, setState, remove, TopicError, type Sql } from './topics.ts';
