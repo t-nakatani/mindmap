@@ -204,6 +204,13 @@
     border-top: 1px solid var(--color-border-panel); color: var(--color-text-secondary); font-size: 12px; }
   #account > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #share-panel { width: min(340px, calc(100% - 32px)); }
+  .share-section { display: flex; flex-direction: column; gap: var(--space-8); }
+  .share-section + .share-section { padding-top: var(--space-12); border-top: 1px solid var(--color-border-panel); }
+  .share-section h3 { margin: 0; color: var(--color-text-primary); font-weight: 600; }
+  .share-row { display: flex; gap: var(--space-8); }
+  /* 公開リンクで開いた画面。マップの切り替え・共有・ログインは出さない */
+  body.public #map-btn { pointer-events: none; }
+  body.public #map-btn .icon, body.public #btn-share { display: none; }
   /* マップの一覧（Figma: Panel/Maps・Map row）。左上のマップ名（Select）の下に出す */
   #map-btn { min-width: 0; max-width: 260px; padding: 0 var(--space-8) 0 10px; font-weight: 500; }
   #map-btn-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -280,8 +287,8 @@
   .error:empty { display: none; }
 
   /* ---------- ログイン（Figma: Card/Login） ---------- */
-  #login { position: fixed; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center; background: var(--color-bg-canvas); }
-  #login.show { display: flex; }
+  #login, #public-gone { position: fixed; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center; background: var(--color-bg-canvas); }
+  #login.show, #public-gone.show { display: flex; }
   .login-card { display: flex; flex-direction: column; align-items: center; gap: var(--space-12); width: min(320px, calc(100% - 32px)); box-sizing: border-box;
     padding: var(--space-32) var(--space-32) var(--space-24); border-radius: var(--radius-xl); background: var(--color-bg-popover);
     border: 1px solid var(--color-border-panel); box-shadow: var(--shadow-popover); text-align: center; }
@@ -427,16 +434,32 @@
 <!-- 共有（Figma: Panel/Share） -->
 <div id="share-panel" class="popover" role="dialog" aria-label="共有">
   <div class="popover-header">
-    <h2>自分の領域を共有する</h2>
+    <h2>共有</h2>
     <button id="btn-share-close" class="icon-btn" type="button" aria-label="閉じる"><svg class="icon"><use href="#i-close"/></svg></button>
   </div>
-  <p>指定したアカウントは、この領域のマップを読み取り専用で開けます。</p>
-  <div id="share-list"></div>
-  <form id="share-form">
-    <input id="share-email" class="input" type="email" placeholder="メールアドレス" autocomplete="off">
-    <button type="submit" class="btn btn-primary">追加</button>
-  </form>
-  <div id="share-error" class="error"></div>
+  <div class="share-section">
+    <h3>このマップをリンクで公開する</h3>
+    <p id="public-note">リンクを知っている人は誰でも、ログインなしでこのマップを閲覧できます。ほかのマップは見えません。</p>
+    <div id="public-on" class="share-row" hidden>
+      <input id="public-url" class="input" type="text" readonly aria-label="公開リンク">
+      <button id="btn-public-copy" class="btn btn-outline" type="button"><svg class="icon"><use href="#i-link"/></svg>コピー</button>
+    </div>
+    <div class="share-row">
+      <button id="btn-publish" class="btn btn-primary" type="button" hidden><svg class="icon"><use href="#i-globe"/></svg>公開リンクを作る</button>
+      <button id="btn-unpublish" class="btn btn-danger" type="button" hidden>公開をやめる</button>
+    </div>
+    <div id="public-error" class="error"></div>
+  </div>
+  <div id="share-accounts" class="share-section">
+    <h3>自分の領域をアカウントに共有する</h3>
+    <p>指定したアカウントは、この領域のマップを読み取り専用で開けます。</p>
+    <div id="share-list"></div>
+    <form id="share-form">
+      <input id="share-email" class="input" type="email" placeholder="メールアドレス" autocomplete="off">
+      <button type="submit" class="btn btn-primary">追加</button>
+    </form>
+    <div id="share-error" class="error"></div>
+  </div>
 </div>
 
 <!-- 操作の一覧（Figma: Panel/Help） -->
@@ -493,6 +516,14 @@
     <p>Google アカウントでログインしてください</p>
     <a class="btn btn-primary" href="/api/auth/google/start">Google でログイン</a>
     <div id="login-error" class="error"></div>
+  </div>
+</div>
+
+<div id="public-gone">
+  <div class="login-card">
+    <svg aria-hidden="true"><use href="#i-logo"/></svg>
+    <h1>このリンクは開けません</h1>
+    <p>公開がやめられたか、マップが消されました。</p>
   </div>
 </div>
 
@@ -620,7 +651,12 @@
   // 別の場所で先に書かれていたら（409）サーバーの最新を取り込む。届かないときは localStorage だけに残す。
   // 開いている領域は spaceId（自分の領域なら null）。共有された領域は閲覧のみ（readOnly）で、何も保存しない。
   let lastSaved = '', saveTimer = null, inflight = null, mapName = null, version = 0;
-  let spaceId = null, readOnly = false;
+  let spaceId = null, readOnly = false, ownSpace = null;
+  // 公開リンク（/p/<トークン>）で開いたときは、そのマップだけを閲覧のみで出す。ログイン・保存・マップの切り替えはしない。
+  const publicToken = (location.pathname.match(/^\/p\/([a-z0-9]{24})\/?$/) || [])[1] || null;
+  const publicBase = publicToken ? `/api/p/${publicToken}` : null;
+  if (publicToken) { readOnly = true; document.body.classList.add('readonly', 'public'); }
+  function showGone() { document.getElementById('public-gone').classList.add('show'); }
   const SPACE_KEY = 'mindmap-space';
   const spaceSelect = document.getElementById('space-select');
   function query(params = {}) {
@@ -674,6 +710,7 @@
     document.title = mapName ? `${mapName} - Mind Map` : 'Mind Map';
     mapBtnName.textContent = mapName || 'マップ';
     if (isMapMenuOpen() && !menu.renaming && !menu.creating) renderMapMenu();
+    if (sharePanel.classList.contains('show')) changePublic('GET');
   }
   function renderMaps(list) {
     mapsList = list.maps || [];
@@ -681,6 +718,7 @@
     if (isMapMenuOpen() && !menu.renaming && !menu.creating && !rowDrag) renderMapMenu();
   }
   async function refreshMaps() {
+    if (publicToken) return null;
     try { const r = await fetch('/api/maps' + query()); if (r.ok) { const list = await r.json(); renderMaps(list); return list; } } catch (e) { /* サーバーなし */ }
     return null;
   }
@@ -837,7 +875,7 @@
     closeMapMenu();
     await refreshMaps(); await switchTo(body.name);
   }
-  mapBtn.addEventListener('click', () => { if (isMapMenuOpen()) closeMapMenu(); else openMapMenu(); });
+  mapBtn.addEventListener('click', () => { if (publicToken) return; if (isMapMenuOpen()) closeMapMenu(); else openMapMenu(); });
   document.getElementById('btn-add-map').addEventListener('click', () => {
     if (readOnly) return;
     if (!isMapMenuOpen()) openMapMenu();
@@ -920,6 +958,14 @@
     }
   });
   async function loadInitial() {
+    if (publicToken) {
+      try {
+        const r = await fetch(publicBase + '/map');
+        if (r.ok) return await r.json();
+        if (r.status === 404) return { gone: true };
+      } catch (e) { /* サーバーなし */ }
+      return null;
+    }
     try {
       const r = await fetch('/api/map' + query());
       if (r.status === 401) return { login: true };
@@ -931,6 +977,11 @@
   }
   // 開ける領域（自分のものと、共有されたもの）。前に開いていた領域をタブごとに覚えておき、まだ開けるならそれを開く。
   async function loadSpaces() {
+    if (publicToken) {
+      const badge = document.getElementById('readonly-badge');
+      badge.hidden = false; badge.title = 'リンクで公開されたマップを閲覧しています';
+      return;
+    }
     let info;
     try {
       const r = await fetch('/api/spaces');
@@ -942,6 +993,7 @@
     const pick = info.spaces.find(s => s.id === saved && s.id !== info.own);
     spaceId = pick ? pick.id : null;
     readOnly = !!pick && pick.role !== 'owner';
+    ownSpace = info.own;
     document.body.classList.toggle('readonly', readOnly);
     spaceSelect.innerHTML = '';
     for (const s of info.spaces) {
@@ -951,7 +1003,9 @@
       spaceSelect.appendChild(o);
     }
     spaceSelect.value = spaceId || '';
-    const shared = info.spaces.length > 1, canShare = info.own !== 'local' && !readOnly;
+    // 公開リンクは手元（local）でも作れる。アカウントへの共有はログインがあるときだけ
+    const shared = info.spaces.length > 1, canShare = !readOnly;
+    document.getElementById('share-accounts').hidden = info.own === 'local';
     spaceSelect.parentElement.hidden = !shared;
     document.getElementById('btn-share').hidden = !canShare;
     const badge = document.getElementById('readonly-badge');
@@ -991,6 +1045,39 @@
       return true;
     } catch (e) { shareError.textContent = 'サーバーに届きませんでした'; return false; }
   }
+  // 公開リンク。今開いているマップを、リンクを知っている人なら誰でもログインなしで閲覧できるようにする。
+  const publicError = document.getElementById('public-error');
+  function renderPublic(token) {
+    const on = !!token;
+    document.getElementById('public-on').hidden = !on;
+    document.getElementById('btn-publish').hidden = on;
+    document.getElementById('btn-unpublish').hidden = !on;
+    document.getElementById('public-url').value = on ? `${location.origin}/p/${token}` : '';
+    document.getElementById('public-note').textContent = on
+      ? `「${mapName || 'このマップ'}」を公開しています。リンクを知っている人は誰でも、ログインなしで閲覧できます。`
+      : 'リンクを知っている人は誰でも、ログインなしでこのマップを閲覧できます。ほかのマップは見えません。';
+  }
+  async function changePublic(method) {
+    publicError.textContent = '';
+    if (!mapName) return false;
+    try {
+      const r = await fetch('/api/public' + mapQuery(), { method });
+      const body = await r.json();
+      if (!r.ok) { publicError.textContent = body.error || '公開を変えられませんでした'; return false; }
+      if (body.name === mapName) renderPublic(body.token);
+      return true;
+    } catch (e) { publicError.textContent = 'サーバーに届きませんでした'; return false; }
+  }
+  document.getElementById('btn-publish').addEventListener('click', () => changePublic('POST'));
+  document.getElementById('btn-unpublish').addEventListener('click', () => {
+    if (confirm('公開をやめますか？ 今のリンクは開けなくなります。もう一度公開すると、別のリンクになります。')) changePublic('DELETE');
+  });
+  document.getElementById('btn-public-copy').addEventListener('click', async e => {
+    const input = document.getElementById('public-url'), btn = e.currentTarget;
+    try { await navigator.clipboard.writeText(input.value); } catch (err) { input.select(); document.execCommand('copy'); }
+    btn.lastChild.textContent = 'コピーしました';
+    setTimeout(() => { btn.lastChild.textContent = 'コピー'; }, 1500);
+  });
   // 右上のパネル（共有・操作）。同じ場所に開くので、出すのは1つだけ。開いているあいだはボタンを aria-expanded にする。
   // × か、もう一度ボタンを押すか、Esc で閉じる。操作の一覧は開いたままにでき、開いていたかどうかを覚える。
   const panels = {
@@ -1008,7 +1095,7 @@
     const open = !isOpen(name);
     if (open) for (const k in panels) if (k !== name && isOpen(k)) setPanel(k, false);
     setPanel(name, open);
-    if (open && name === 'share') { changeShare('GET'); document.getElementById('share-email').focus(); }
+    if (open && name === 'share') { changePublic('GET'); if (ownSpace !== 'local') changeShare('GET'); }
   }
   function closePanels() {
     let closed = false;
@@ -1035,7 +1122,8 @@
     let retry = 0, pingTimer = null;
     const open = () => {
       let ws;
-      try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/ws' + query()); } catch (e) { return; }
+      const path = publicBase ? publicBase + '/ws' : '/api/ws' + query();
+      try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + path); } catch (e) { return; }
       ws.onopen = () => {
         retry = 0;
         resync();
@@ -1049,10 +1137,17 @@
         else if (msg.type === 'maps') renderMaps(msg);
         else if (msg.type === 'renamed') { if (msg.from === mapName) setMapName(msg.to); }
         else if (msg.type === 'deleted') { if (msg.name === mapName && msg.current) switchTo(msg.current); }
-        else if (msg.type === 'revoked') openSpace(null);
+        else if (msg.type === 'revoked') { if (publicToken) showGone(); else openSpace(null); }
       };
       ws.onclose = async e => {
         clearInterval(pingTimer);
+        // 公開リンク: 公開をやめられたら閉じた画面を出す。そうでなければつなぎ直す
+        if (publicToken) {
+          if (e.code === 4004) { showGone(); return; }
+          try { const r = await fetch(publicBase + '/map'); if (r.status === 404) { showGone(); return; } } catch (err) { /* サーバーなし */ }
+          setTimeout(open, Math.min(30000, 1000 * 2 ** retry++));
+          return;
+        }
         // 共有を外された。自分の領域に戻る
         if (e.code === 4003) { openSpace(null); return; }
         // 開いている領域にもう入れなければ（共有を外された間に切れていた）、自分の領域に戻る
@@ -1078,7 +1173,7 @@
     if (!readOnly && list && list.current && list.current !== mapName) { switchTo(list.current); return; }
     if (!mapName) return;
     try {
-      const r = await fetch('/api/map' + mapQuery());
+      const r = await fetch(publicBase ? publicBase + '/map' : '/api/map' + mapQuery());
       if (!r.ok) return;
       const data = await r.json();
       if (data.version > version) applyExternal(data, data.version);
@@ -1570,7 +1665,7 @@
       metaActive++;
       const p = new URLSearchParams({ url });
       if (spaceId) p.set('space', spaceId);
-      fetch('/api/unfurl?' + p).then(r => r.ok ? r.json() : null).catch(() => null).then(data => {
+      fetch((publicBase ? publicBase + '/unfurl?' : '/api/unfurl?') + p).then(r => r.ok ? r.json() : null).catch(() => null).then(data => {
         metaActive--;
         linkMetas.set(url, data && data.title ? { status: data.ok ? 'ok' : 'error', ...data }
           : { status: 'error', title: hostOf(url), site: hostOf(url), description: '', image: '', icon: '' });
@@ -2465,8 +2560,9 @@
   // ---------- 起動 ----------
   loadSpaces().then(loadInitial).then(data => {
     if (data && data.login) { showLogin(); return; }
+    if (publicToken && (!data || data.gone)) { showGone(); return; }
     if (new URLSearchParams(location.search).has('auth')) history.replaceState(null, '', '/');
-    showAccount();
+    if (!publicToken) showAccount();
     if (data) { if (data.name) setMapName(data.name); restore(data); lastSaved = JSON.stringify(serialize()); version = data.version || 0; selectedId = roots()[0].id; view = { tx: vw() / 2, ty: vh() / 2, s: 1 }; commit(); fitView(); }
     else newMap();
     refreshMaps();

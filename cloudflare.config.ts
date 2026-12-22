@@ -11,10 +11,11 @@ export default defineConfig({
 		observability: {
 			enabled: true,
 		},
-		// ページ（index.html と favicon.svg）は静的アセットとして配る。/api/ は Worker が受ける。
+		// ページ（index.html と favicon.svg）は静的アセットとして配る。/api/ と公開リンクのページ /p/ は Worker が受ける。
 		assets: {
 			runWorkerFirst: [
 				"/api/*",
+				"/p/*",
 			],
 		},
 		// 全マップと「今選んでいるマップ」を持つ Durable Object。wrangler の migrations（v1 の new_sqlite_classes）で

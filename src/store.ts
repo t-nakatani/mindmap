@@ -25,6 +25,13 @@
 // - POST /api/import          ファイル時代のマップをまとめて入れる {maps: {名前: マップ}, current?, replace?}
 // - GET  /api/ws              変更を WebSocket で流す（map / current / maps）
 // - GET  /api/unfurl?url=     リンク先の題名・サイト名・説明・画像・アイコン（src/unfurl.ts）。領域ごとに覚えておく
+// - GET    /api/public[?name=] マップの公開リンク {name, token}（無ければ token は null）。持ち主だけ
+// - POST   /api/public[?name=] 公開リンクを作る（あればそれを返す）。リンクを知っている人は誰でも閲覧できる
+// - DELETE /api/public[?name=] 公開をやめる。開いている画面は閉じる
+// 公開リンクで来るもの（ログインなし。Worker が /api/p/<トークン>/… を名簿で引き、X-Mindmap-Public を付けて渡す。GET だけ）:
+// - GET  /api/p/map           そのマップの JSON と版番号
+// - GET  /api/p/ws            そのマップの変更だけを WebSocket で流す
+// - GET  /api/p/unfurl?url=   そのマップにあるリンクの題名など（マップに無い URL は読まない）
 // 書き込みは同期の SQL だけで行い、途中で await しない。だから読んでから書くまでに別の書き込みが割り込まない。
 // リンクの題名を読み込む操作（add <URL> など）は、マップを読む前にページを取りに行く。
 import { DurableObject } from 'cloudflare:workers';
@@ -34,11 +41,12 @@ import { applyOp, OPS, urlsToTitle } from '../lib/ops.ts';
 import { unfurl, privateHost } from './unfurl.ts';
 import type { LinkMeta } from './unfurl.ts';
 import { Auth, ownerEmail, sameOrigin } from './auth.ts';
-import { Directory, LOCAL_SPACE, cleanEmail } from './directory.ts';
+import { Directory, LOCAL_SPACE, cleanEmail, newToken, TOKEN_RE } from './directory.ts';
 import type { Role, SpaceInfo } from './directory.ts';
 import type { OpArgs } from '../lib/ops.ts';
 
 export const ACCESS_HEADER = 'X-Mindmap-Access';
+export const PUBLIC_HEADER = 'X-Mindmap-Public';
 export interface Access { spaceId: string; accountId: string; role: Role }
 export type AccessResult = (Access & { via: 'session' | 'token' | 'local' }) | { status: number; error: string };
 /** 名前の Durable Object。`main` か、領域 ID のもの（手元の local は main）。設定から推論される型には RPC が載らないので、ここで付ける。 */
@@ -80,6 +88,8 @@ export class MindmapStore extends DurableObject<Env> {
     }
     this.sql.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS links (url TEXT PRIMARY KEY, data TEXT NOT NULL, fetched_at INTEGER NOT NULL)');
+    // 公開しているマップ。名簿にはトークン → 領域の索引だけを置き、どのマップかはここで決める
+    this.sql.exec('CREATE TABLE IF NOT EXISTS public_links (name TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL)');
     // ブラウザが接続を保つために送る ping には、DO を起こさずに pong を返す
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
@@ -163,6 +173,12 @@ export class MindmapStore extends DurableObject<Env> {
     throw new HttpError(404, 'not found');
   }
 
+  // ---------- 公開リンクの索引（名簿 main の RPC） ----------
+
+  async publicSpace(token: string): Promise<string | null> { return TOKEN_RE.test(token) ? this.dir.publicSpace(token) : null; }
+  async addPublic(token: string, spaceId: string) { this.dir.addPublic(token, spaceId); }
+  async removePublic(token: string) { this.dir.removePublic(token); }
+
   // ---------- 領域から名簿へ（RPC） ----------
 
   /** 領域を分ける前のマップを入れる。同じ名前があれば残す。 */
@@ -218,6 +234,7 @@ export class MindmapStore extends DurableObject<Env> {
         roots = excluded.roots, updated_at = excluded.updated_at`,
       name, JSON.stringify(map), version, rs.map(r => r.text).join(' / '), rs.length, new Date().toISOString());
     this.broadcast({ type: 'map', name, version, map });
+    this.broadcastPublic(name, { type: 'map', name, version, map });
     this.broadcastMaps();
     return version;
   }
@@ -255,6 +272,70 @@ export class MindmapStore extends DurableObject<Env> {
     return q ? cleanName(q) : this.ensureAny();
   }
 
+  // ---------- 公開リンク（領域） ----------
+
+  publicToken(name: string): string | null {
+    return this.sql.exec<{ token: string }>('SELECT token FROM public_links WHERE name = ?', name).toArray()[0]?.token ?? null;
+  }
+  publicName(token: string): string | null {
+    return this.sql.exec<{ name: string }>('SELECT name FROM public_links WHERE token = ?', token).toArray()[0]?.name ?? null;
+  }
+  /** 名簿の索引。手元の認証なしでは、この Durable Object 自身が名簿。 */
+  index(spaceId: string): { add(t: string, s: string): Promise<void>; remove(t: string): Promise<void> } {
+    if (spaceId === LOCAL_SPACE) return { add: async (t, s) => this.dir.addPublic(t, s), remove: async t => this.dir.removePublic(t) };
+    const main = storeStub(this.env, 'main');
+    return { add: (t, s) => main.addPublic(t, s), remove: t => main.removePublic(t) };
+  }
+  async publish(name: string, spaceId: string): Promise<string> {
+    if (!this.row(name)) throw new HttpError(404, `マップ「${name}」がありません`);
+    const had = this.publicToken(name);
+    if (had) return had;
+    const token = newToken();
+    // 索引を先に書く。領域だけに残ると、引けないリンクになる
+    await this.index(spaceId).add(token, spaceId);
+    const raced = this.publicToken(name);
+    if (raced) { await this.index(spaceId).remove(token); return raced; }
+    this.sql.exec('INSERT INTO public_links (name, token, created_at) VALUES (?, ?, ?)', name, token, Date.now());
+    return token;
+  }
+  /** 公開をやめる。領域の行を先に消すので、索引が残っても開けない。 */
+  async unpublish(name: string, spaceId: string): Promise<boolean> {
+    const token = this.publicToken(name);
+    if (!token) return false;
+    this.sql.exec('DELETE FROM public_links WHERE name = ?', name);
+    this.closePublic(token);
+    await this.index(spaceId).remove(token);
+    return true;
+  }
+  closePublic(token: string) {
+    for (const ws of this.ctx.getWebSockets(`pub:${token}`)) {
+      try { ws.send(JSON.stringify({ type: 'revoked' })); ws.close(4004, 'unpublished'); } catch { /* もう閉じている */ }
+    }
+  }
+  /** 公開リンクで来たもの。GET だけで、そのマップのほかは見せない。 */
+  async publicRoute(request: Request, url: URL, token: string): Promise<Response> {
+    const name = TOKEN_RE.test(token) ? this.publicName(token) : null;
+    if (!name) return json(404, { error: 'このリンクは無効です。公開をやめたか、マップが消されました' });
+    if (request.method !== 'GET') return json(403, { error: '公開リンクは閲覧のみです' });
+    if (url.pathname === '/api/p/ws') {
+      if (request.headers.get('Upgrade') !== 'websocket') return json(426, { error: 'WebSocket で接続してください' });
+      const pair = new WebSocketPair();
+      this.ctx.acceptWebSocket(pair[1], ['public', `pub:${token}`]);
+      return new Response(null, { status: 101, webSocket: pair[0] });
+    }
+    const got = this.read(name);
+    if (!got) return json(404, { error: 'このリンクは無効です。マップが消されました' });
+    if (url.pathname === '/api/p/map') return json(200, { ...got.map, name, version: got.version });
+    if (url.pathname === '/api/p/unfurl') {
+      const target = cleanUrl(url.searchParams.get('url'));
+      // 誰でも呼べるので、マップに付いているリンクだけを読む（任意の URL を取りに行かせない）
+      if (!target || !got.map.nodes.some(n => n.url === target)) return json(404, { error: 'このマップのリンクではありません' });
+      const spaceId = request.headers.get(PUBLIC_HEADER + '-Space') || '';
+      return json(200, await this.linkMeta(target, spaceId));
+    }
+    return json(404, { error: 'not found' });
+  }
+
   // ---------- リンク ----------
 
   /** リンク先の題名など。読めたものは 1 週間、読めなかったものは 1 時間とっておく。
@@ -282,9 +363,20 @@ export class MindmapStore extends DurableObject<Env> {
 
   // ---------- 配信 ----------
 
+  /** 領域の画面（持ち主と共有された人）に配る。公開リンクの画面には配らない（ほかのマップが見えてしまう）。 */
   broadcast(msg: unknown) {
     const text = JSON.stringify(msg);
     for (const ws of this.ctx.getWebSockets()) {
+      if (this.ctx.getTags(ws).includes('public')) continue;
+      try { ws.send(text); } catch { /* 切れた接続は close で片付く */ }
+    }
+  }
+  /** 公開しているマップなら、その公開リンクの画面にも新しい版を配る。 */
+  broadcastPublic(name: string, msg: unknown) {
+    const token = this.publicToken(name);
+    if (!token) return;
+    const text = JSON.stringify(msg);
+    for (const ws of this.ctx.getWebSockets(`pub:${token}`)) {
       try { ws.send(text); } catch { /* 切れた接続は close で片付く */ }
     }
   }
@@ -300,6 +392,8 @@ export class MindmapStore extends DurableObject<Env> {
     try {
       if (url.pathname.startsWith('/api/auth/')) return (await this.auth.route(request)) ?? json(404, { error: 'not found' });
       if (url.pathname === '/api/spaces' || url.pathname === '/api/shares') return await this.directoryRoute(request, url);
+      const publicToken = request.headers.get(PUBLIC_HEADER);
+      if (publicToken !== null) return await this.publicRoute(request, url, publicToken);
       const access = readAccess(request);
       if (!access) return json(403, { error: '領域への権限がありません' });
       if (url.pathname === '/api/ws') {
@@ -310,6 +404,16 @@ export class MindmapStore extends DurableObject<Env> {
       }
       if (access.role !== 'owner' && request.method !== 'GET') {
         return json(403, { error: 'この領域は閲覧のみです。書き込めるのは持ち主だけです' });
+      }
+      if (url.pathname === '/api/public') {
+        if (access.role !== 'owner') throw new HttpError(403, '公開リンクを扱えるのは持ち主だけです');
+        const name = this.target(url);
+        if (request.method === 'POST') return json(200, { ok: true, name, token: await this.publish(name, access.spaceId) });
+        if (request.method === 'DELETE') {
+          if (!await this.unpublish(name, access.spaceId)) throw new HttpError(404, `マップ「${name}」は公開していません`);
+          return json(200, { ok: true, name, token: null });
+        }
+        if (request.method === 'GET') return json(200, { name, token: this.publicToken(name) });
       }
       if (url.pathname === '/api/unfurl' && request.method === 'GET') {
         const target = cleanUrl(url.searchParams.get('url'));
@@ -349,6 +453,8 @@ export class MindmapStore extends DurableObject<Env> {
       if (this.row(newName)) throw new HttpError(409, `マップ「${newName}」はもうあります。別の名前にしてください`);
       const wasCurrent = this.current() === name;
       this.sql.exec('UPDATE maps SET name = ? WHERE name = ?', newName, name);
+      // 公開リンクは名前が変わっても同じ URL のまま
+      this.sql.exec('UPDATE public_links SET name = ? WHERE name = ?', newName, name);
       if (wasCurrent) this.setMeta('current', newName);
       // 開いている画面は、名前だけを付け替えて開いたままにする
       this.broadcast({ type: 'renamed', from: name, to: newName });
@@ -365,6 +471,9 @@ export class MindmapStore extends DurableObject<Env> {
       if (this.list().length <= 1) throw new HttpError(400, '最後のマップは消せません');
       const wasCurrent = this.current() === name;
       this.sql.exec('DELETE FROM maps WHERE name = ?', name);
+      // 公開リンクも閉じる。名簿の索引は残るが、領域で引けないので開けない（同期のまま済ませるため）
+      const token = this.publicToken(name);
+      if (token) { this.sql.exec('DELETE FROM public_links WHERE name = ?', name); this.closePublic(token); }
       // 選んでいたマップを消したら、一覧の先頭（map があればそれ）を選び直す
       const cur = this.current();
       this.broadcast({ type: 'deleted', name, current: cur });
