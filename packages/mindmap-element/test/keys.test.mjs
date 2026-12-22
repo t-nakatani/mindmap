@@ -101,3 +101,53 @@ test('default-layout が無ければ、中心の子は左右に振り分けら�
   assert.ok(sides.includes('left') && sides.includes('right'), String(sides));
   await page.close();
 });
+
+// 中心 → a → b の形を作り、a を選ぶ
+async function openPair() {
+  const o = await open();
+  await o.page.click('mind-map');
+  await o.page.keyboard.press('Tab'); await o.page.keyboard.type('a');
+  await o.page.keyboard.press('Tab'); await o.page.keyboard.type('b');
+  await o.page.keyboard.press('Enter'); await o.settle();
+  await o.page.keyboard.press('ArrowLeft');
+  const done = () => o.page.evaluate(() => Object.fromEntries(m.map.nodes.filter(n => n.parentId).map(n => [n.text, !!n.done])));
+  return { ...o, done };
+}
+
+test('⇧Enter で下のノードごと完了になり、もう一度でそのノードだけ戻る。⌘Z で1回で戻る', async () => {
+  const { page, count, done } = await openPair();
+  await page.keyboard.press('Shift+Enter');
+  assert.deepEqual(await done(), { a: true, b: true });
+  assert.equal(await count(), 3);             // 兄弟は増えない
+  await page.keyboard.press('Shift+Enter');
+  assert.deepEqual(await done(), { a: false, b: true });
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await done(), { a: false, b: false });
+  await page.close();
+});
+
+test('○ を押すと完了、チェックを押すと戻る。続けて押しても入力は始まらない', async () => {
+  const { page, done, editing } = await openPair();
+  const at = sel => page.evaluate(s => {
+    const g = [...m.shadowRoot.querySelectorAll('.node')].find(g => g.querySelector('.label').textContent === 'b');
+    const r = g.querySelector(s).getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2];
+  }, sel);
+  await page.waitForTimeout(600);
+  await page.mouse.click(...await at('.pick circle'));
+  assert.deepEqual(await done(), { a: false, b: true });
+  await page.waitForTimeout(600);
+  await page.mouse.dblclick(...await at('.done-mark circle'));
+  assert.equal(await editing(), false);
+  await page.close();
+});
+
+test('中心ノードは ⇧Enter で完了にならない', async () => {
+  const { page, count } = await open();
+  await page.click('mind-map');
+  await page.keyboard.press('Shift+Enter');
+  assert.equal(await count(), 1);
+  assert.equal(await page.evaluate(() => !!m.map.nodes[0].done), false);
+  await page.close();
+});

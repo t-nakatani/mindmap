@@ -170,8 +170,9 @@ printf -- '- 法務\n- 技術\n' | mindmap import - --under リスク   # 標準
 - 配布は cargo-dist（`dist-workspace.toml`、`.github/workflows/release.yml`）。`cli/Cargo.toml` の `version` を上げてコミットし、`v0.2.0` のようなタグを push すると、macOS・Linux・Windows のバイナリとインストーラーが GitHub Releases に出る。設定を変えたら `dist generate` でワークフローを作り直す。
 - `cloudflare.config.ts`: Worker・binding・Durable Object・secret の宣言と、デプロイ先のアカウント。`wrangler.config.ts`: 静的アセットの置き場と手元の開発サーバーのポート。
 - `src/unfurl.ts`: リンクの展開。ページの `<head>` を読んで、題名・サイト名・説明・画像・アイコンを返す（`GET /api/unfurl?url=`）。手元やネットワーク内のアドレスは、手元の開発（領域 `local`）でだけ読む。
-- 保存の形: マップ1つが `{ uid, nodes: [{ id, text, parentId, children, side, dx, dy, colorIndex, collapsed, url? }], boards: [{ id, name, x, y, w, h }] }`。版番号はマップごとに書き込むたびに1つ上がる。
+- 保存の形: マップ1つが `{ uid, nodes: [{ id, text, parentId, children, side, dx, dy, colorIndex, collapsed, url?, done? }], boards: [{ id, name, x, y, w, h }] }`。版番号はマップごとに書き込むたびに1つ上がる。
   `boards` は画面で作るボード（四角い区画、`x, y` は左上）。中のマップは持たず、画面で動かすときに中心ノードの位置で決める。CLI の操作は `boards` に触れずにそのまま残す。
+  完了のノードは `done: true` を持つ（画面でチェックが付き灰色になる。中心ノードには付けない。`show` では `完了` と出る）。
   リンクのあるノードは `url`（http か https）を持つ。リンク先の題名・説明・画像・アイコンは保存せず、`/api/unfurl` が領域ごとに1週間覚えておく。
   `parentId` が `null` のノードが中心ノードで、その `dx, dy` はキャンバス上の位置、`layout` は配置（`both`・`right`・`left`、省略時は `both`）。ほかのノードは位置を持たず、`dx, dy` は常に 0（配置は自動）。
   中心ノードが1つだった頃の `rootId`・`rootPos` と、自由に置けた頃の `pinned` は、読み込むときに自動で直す。
