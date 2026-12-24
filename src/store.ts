@@ -3,8 +3,8 @@
 // - 領域 `space:<領域ID>`: 1人分の全マップと「今選んでいるマップ」。
 // Worker が名簿に権限を尋ね（access）、領域へ渡すときに X-Mindmap-Access に結果を付ける。領域はこのヘッダだけを信じる。
 //
-// 名簿が受けるもの（ログインか API トークンが要る。/api/auth/ は除く）:
-// - /api/auth/...              Google ログイン
+// 名簿が受けるもの（ログインか CLI・API のトークンが要る。/api/auth/ は除く）:
+// - /api/auth/...              Google ログインと、CLI のログイン（mindmap login）
 // - GET    /api/spaces         開ける領域の一覧（自分のものが先頭）
 // - GET    /api/shares         自分の領域を共有している相手
 // - POST   /api/shares         共有する     {email}
@@ -106,7 +106,7 @@ export class MindmapStore extends DurableObject<Env> {
     if (cookie) headers.set('Cookie', cookie);
     if (authorization) headers.set('Authorization', authorization);
     const who = await this.auth.who(new Request(url, { headers }));
-    if (!who) return { status: 401, error: 'ログインしていません。ブラウザは Google でログインし、CLI は MINDMAP_TOKEN を設定してください' };
+    if (!who) return { status: 401, error: 'ログインしていません。ブラウザは Google でログインし、CLI は mindmap login を実行してください' };
     if (who.via === 'local') {
       if (spaceParam && spaceParam !== LOCAL_SPACE) return { status: 404, error: `領域「${spaceParam}」はありません（手元の認証なしでは local だけ）` };
       return { spaceId: LOCAL_SPACE, accountId: who.accountId, role: 'owner', via: who.via };
@@ -139,7 +139,7 @@ export class MindmapStore extends DurableObject<Env> {
 
   async directoryRoute(request: Request, url: URL): Promise<Response> {
     const who = await this.auth.who(request);
-    if (!who) return json(401, { error: 'ログインしていません。ブラウザは Google でログインし、CLI は MINDMAP_TOKEN を設定してください' });
+    if (!who) return json(401, { error: 'ログインしていません。ブラウザは Google でログインし、CLI は mindmap login を実行してください' });
     if (who.via === 'session' && !sameOrigin(request)) return json(403, { error: '別のサイトからの書き込みは受けません' });
     if (who.via === 'local') {
       if (url.pathname === '/api/spaces') {

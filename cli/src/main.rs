@@ -2,6 +2,8 @@
 //! 書き込み（/api/op）も、show・export の文字（/api/outline）もサーバー側で作る。
 //! だからマップの形やノードの解決を、ここで持たない。ページには WebSocket で即時に反映される。
 
+mod login;
+
 use chrono::{DateTime, Local};
 use serde_json::{json, Map, Value};
 use std::env;
@@ -15,6 +17,10 @@ const DEFAULT_URL: &str = "http://127.0.0.1:4381";
 
 const USAGE: &str = "使い方: mindmap <コマンド> [引数] [オプション]
 
+  login [--no-browser]                 ブラウザで許可して、自分の Google アカウントのマップにつなぐ
+                                       --no-browser は、ほかの端末のブラウザで許可して、出てきた文字を貼り付ける
+  logout [--all]                       ログアウトする。--all はほかの端末の CLI もすべてログアウトする
+  whoami                               つなぎ先と、だれとして動いているか
   maps                                 マップの一覧。* が今選んでいるもの
   use <マップ名>                       操作と画面の対象にするマップを切り替える
   new <題名> --map <マップ名>          新しいマップを作る。切り替えは use で
@@ -56,9 +62,11 @@ const USAGE: &str = "使い方: mindmap <コマンド> [引数] [オプション
 ノードの指定: ID（n12）、完全一致の名前、または「中心/予算/人件費」のような経路（中心は省ける）。
 名前が複数あるときは ID か経路で指定する。
 
-環境変数（~/.config/mindmap/env に KEY=値 で書いてもよい。環境変数が優先）:
-  MINDMAP_URL                  サーバー（既定は手元の開発サーバー http://127.0.0.1:4381）
-  MINDMAP_TOKEN                API トークン（デプロイ先を使うとき）
+ログインは ~/.config/mindmap/credentials.json に入る。最後に使ってから90日で切れる。
+
+環境変数（~/.config/mindmap/env に KEY=値 で書いてもよい。環境変数、login、env ファイルの順に優先）:
+  MINDMAP_URL                  サーバー（login していなければ、既定は手元の開発サーバー http://127.0.0.1:4381）
+  MINDMAP_TOKEN                トークン（ふだんは要らない。login の代わりに使うとき）
   MINDMAP_MAP                  既定のマップ名（省くと use で選んだもの）";
 
 fn main() -> ExitCode {
@@ -85,17 +93,21 @@ fn outln(s: &str) {
 // ---------- 設定 ----------
 
 fn config_file() -> PathBuf {
+    config_dir().join("env")
+}
+fn config_dir() -> PathBuf {
     let home = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
-    home.join(".config").join("mindmap").join("env")
+    home.join(".config").join("mindmap")
 }
 
 /// 環境変数、無ければ設定ファイル（KEY=値 の行。export と引用符は外す）の値。
 fn setting(key: &str, file: &Path) -> String {
-    if let Ok(v) = env::var(key) {
-        if !v.is_empty() {
-            return v;
-        }
-    }
+    env_var(key).unwrap_or_else(|| file_setting(key, file))
+}
+fn env_var(key: &str) -> Option<String> {
+    env::var(key).ok().filter(|v| !v.is_empty())
+}
+fn file_setting(key: &str, file: &Path) -> String {
     let Ok(text) = fs::read_to_string(file) else { return String::new() };
     for line in text.lines() {
         let line = line.trim();
@@ -126,6 +138,8 @@ struct Opts {
     url: Option<String>,
     replace: bool,
     root: bool,
+    no_browser: bool,
+    all: bool,
     help: bool,
     version: bool,
 }
@@ -150,6 +164,8 @@ fn parse_args(argv: Vec<String>) -> Res<(Vec<String>, Opts)> {
         match a.as_str() {
             "--replace" => opt.replace = true,
             "--root" => opt.root = true,
+            "--no-browser" => opt.no_browser = true,
+            "--all" => opt.all = true,
             "--help" | "-h" => opt.help = true,
             "--version" | "-V" => opt.version = true,
             _ => pos.push(a),
@@ -170,23 +186,33 @@ fn need<'a>(v: Option<&'a String>, what: &str) -> Res<&'a str> {
 struct Api {
     base: String,
     token: String,
-    file: PathBuf,
     space: String,
     agent: ureq::Agent,
 }
 
 impl Api {
+    /// つなぎ先とトークンを、環境変数 → login → env ファイルの順で決める。
+    /// login のトークンは、ログインしたサーバーにだけ送る。
     fn new(space: String) -> Api {
         let file = config_file();
-        let base = setting("MINDMAP_URL", &file);
+        let saved = login::load();
+        let base = env_var("MINDMAP_URL")
+            .or_else(|| saved.as_ref().map(|c| c.url.clone()))
+            .unwrap_or_else(|| file_setting("MINDMAP_URL", &file));
         let base = if base.is_empty() { DEFAULT_URL.to_string() } else { base.trim_end_matches('/').to_string() };
-        let token = setting("MINDMAP_TOKEN", &file);
+        let token = env_var("MINDMAP_TOKEN")
+            .or_else(|| saved.filter(|c| c.url == base).map(|c| c.token))
+            .unwrap_or_else(|| file_setting("MINDMAP_TOKEN", &file));
+        Api::with(base, token, space)
+    }
+
+    fn with(base: String, token: String, space: String) -> Api {
         let agent = ureq::AgentBuilder::new()
             .redirects(0)
             .timeout(Duration::from_secs(60))
             .user_agent(concat!("mindmap-cli/", env!("CARGO_PKG_VERSION")))
             .build();
-        Api { base, token, file, space, agent }
+        Api { base, token, space, agent }
     }
 
     /// ?name=（対象のマップ）と ?space=（選んだ領域）。ほかに足すものは extra で渡す。
@@ -229,9 +255,6 @@ impl Api {
             format!("サーバーの応答が読めません（{status}）: {head}")
         })?;
         let error = data["error"].as_str().map(str::to_string);
-        if status == 401 && self.token.is_empty() {
-            return Err(format!("{}（{}）", error.unwrap_or_default(), self.file.display()));
-        }
         if !(200..300).contains(&status) {
             return Err(error.unwrap_or_else(|| format!("サーバーがエラーを返しました（{status}）")));
         }
@@ -291,6 +314,12 @@ fn run(argv: Vec<String>) -> Res<()> {
     if opt.help {
         outln(USAGE);
         return Ok(());
+    }
+    match cmd {
+        "login" => return login::login(opt.no_browser),
+        "logout" => return login::logout(opt.all),
+        "whoami" => return login::whoami(),
+        _ => {}
     }
     let space = opt.space.clone().unwrap_or_default();
     if !space.is_empty() && !matches!(cmd, "maps" | "show" | "export") {
