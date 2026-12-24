@@ -34,7 +34,7 @@ mindmap migrate --replace    # 同じ名前のマップを上書きする
 ```
 
 画面を先に開くと、空のサーバーに `map` が自動で作られ、移すときに飛ばされる。その場合は `--replace` を付ける。
-デプロイ先へ移すときは、`MINDMAP_URL` と `MINDMAP_TOKEN`（下記）を設定してから同じコマンドを使う。
+デプロイ先へ移すときは、`mindmap login` をしてから同じコマンドを使う。
 
 ## デプロイ（Cloudflare）
 
@@ -54,11 +54,11 @@ npm run deploy                         # https://mindmap.tomoya-12.workers.dev
 ```
 
 ログインは Google の OpenID Connect（PKCE・state・nonce つき）で、確認済みのメールアドレスなら誰でもセッションの cookie を出す。
-初めてのログインで、その人のアカウントと空の領域ができる。ほかの人のマップは、共有されない限り見えない。CLI とエージェントは `API_TOKEN` を
-`Authorization: Bearer` に付ける。設定はすべて Worker の secret で入れる。
+初めてのログインで、その人のアカウントと空の領域ができる。ほかの人のマップは、共有されない限り見えない。CLI とエージェントは
+`mindmap login` で、ブラウザで許可した人のトークンをもらって `Authorization: Bearer` に付ける。設定はすべて Worker の secret で入れる。
 
 - `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`: Google Cloud の OAuth クライアント（ウェブ アプリケーション）
-- `API_TOKEN`: CLI 用。長い乱数にする
+- `API_TOKEN`: `mindmap login` を使わない CLI 用の、`OWNER_EMAIL` の人の固定のトークン。長い乱数にする
 - `OWNER_EMAIL`: `API_TOKEN` が動く人。領域を分ける前のマップも、この人の領域へ移る
 - `ALLOWED_EMAILS`: ログインの許可リストではない。`OWNER_EMAIL` が空で、ここにアドレスが1つだけあるとき、その人を API トークンの持ち主にする
 
@@ -84,7 +84,9 @@ OAuth クライアントの「承認済みのリダイレクト URI」には次�
 - `https://mindmap.tomoya-12.workers.dev/api/auth/google/callback`
 - `http://127.0.0.1:4381/api/auth/google/callback`（手元で Google ログインを試すとき）
 
-CLI は `~/.config/mindmap/env` に `MINDMAP_URL` と `MINDMAP_TOKEN`（`API_TOKEN` と同じ値）を書いておけば、そのつなぎ先を使う。
+CLI は `mindmap login` でつなぐ。仕組みは OAuth の認可コード + PKCE と同じ形で、返事は CLI が 127.0.0.1 の空きポートで受ける（`src/auth.ts`、`cli/src/login.rs`）。
+トークンは名簿にハッシュだけを置き、最後に使ってから90日で切れる。`mindmap logout` で失効する（`--all` でその人の CLI すべて）。
+`~/.config/mindmap/env` に `MINDMAP_URL` と `MINDMAP_TOKEN`（`API_TOKEN` と同じ値）を書いても、そのつなぎ先を使える。login があればそちらが優先。
 手元で Google ログインを試すときは `.dev.vars.example` を `.dev.vars` にコピーして値を入れる。`GOOGLE_CLIENT_ID` が無ければ、手元は認証なしで動く。
 
 ## できること

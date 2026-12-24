@@ -286,16 +286,18 @@
   .error { color: var(--color-text-danger); font-size: 12px; line-height: 18px; }
   .error:empty { display: none; }
 
-  /* ---------- ログイン（Figma: Card/Login） ---------- */
-  #login, #public-gone { position: fixed; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center; background: var(--color-bg-canvas); }
-  #login.show, #public-gone.show { display: flex; }
+  /* ---------- ログイン（Figma: Card/Login・Card/CLI login・Card/CLI code） ---------- */
+  #login, #cli-login, #cli-code, #public-gone { position: fixed; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center; background: var(--color-bg-canvas); }
+  #login.show, #cli-login.show, #cli-code.show, #public-gone.show { display: flex; }
   .login-card { display: flex; flex-direction: column; align-items: center; gap: var(--space-12); width: min(320px, calc(100% - 32px)); box-sizing: border-box;
     padding: var(--space-32) var(--space-32) var(--space-24); border-radius: var(--radius-xl); background: var(--color-bg-popover);
     border: 1px solid var(--color-border-panel); box-shadow: var(--shadow-popover); text-align: center; }
+  .login-card:focus { outline: none; }
   .login-card svg { width: 40px; height: 40px; }
   .login-card h1 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
-  .login-card p { margin: 0; color: var(--color-text-secondary); font-size: 12px; }
+  .login-card p { margin: 0; color: var(--color-text-secondary); font-size: 12px; overflow-wrap: anywhere; }
   .login-card .btn { align-self: stretch; }
+  #cli-code-text { color: var(--color-text-primary); user-select: all; -webkit-user-select: all; }
 
   /* ---------- 狭い画面（Figma: Canvas / Mobile） ---------- */
   @media (max-width: 880px) {
@@ -514,8 +516,31 @@
     <svg aria-hidden="true"><use href="#i-logo"/></svg>
     <h1>Mind Map</h1>
     <p>Google アカウントでログインしてください</p>
-    <a class="btn btn-primary" href="/api/auth/google/start">Google でログイン</a>
+    <a id="btn-google" class="btn btn-primary" href="/api/auth/google/start">Google でログイン</a>
     <div id="login-error" class="error"></div>
+  </div>
+</div>
+
+<div id="cli-login">
+  <div class="login-card" tabindex="-1">
+    <svg aria-hidden="true"><use href="#i-logo"/></svg>
+    <h1>CLI のログイン</h1>
+    <p><span id="cli-login-device"></span> の mindmap コマンドが、あなたのマップを読み書きできるようになります。自分で mindmap login を実行したときだけ許可してください。</p>
+    <p><span id="cli-login-email"></span> でログイン中</p>
+    <button id="btn-cli-allow" class="btn btn-primary" type="button">許可する</button>
+    <button id="btn-cli-deny" class="btn btn-outline" type="button">許可しない</button>
+    <a id="btn-cli-switch" class="btn">別のアカウントでログイン</a>
+    <div id="cli-login-error" class="error" role="alert"></div>
+  </div>
+</div>
+
+<div id="cli-code">
+  <div class="login-card" tabindex="-1">
+    <svg aria-hidden="true"><use href="#i-logo"/></svg>
+    <h1>CLI のログイン</h1>
+    <p>次の文字をコピーして、ターミナルに貼り付けてください。2分で使えなくなります。</p>
+    <p id="cli-code-text"></p>
+    <button id="btn-cli-copy" class="btn btn-primary" type="button">コピー</button>
   </div>
 </div>
 
@@ -1182,10 +1207,65 @@
   // ログイン。サーバーが 401 を返したら、Google でのログインを求める画面を出す。
   const AUTH_ERRORS = { not_allowed: 'このアカウントは許可されていません', google_cancelled: 'ログインを取りやめました',
     google_state_expired: '時間が経ちすぎました。もう一度ログインしてください', google_not_configured: 'Google ログインの設定がありません' };
-  function showLogin() {
+  function authError() {
     const code = new URLSearchParams(location.search).get('auth');
-    document.getElementById('login-error').textContent = code ? (AUTH_ERRORS[code] || `ログインできませんでした（${code}）`) : '';
+    return code ? (AUTH_ERRORS[code] || `ログインできませんでした（${code}）`) : '';
+  }
+  function showLogin() {
+    document.getElementById('login-error').textContent = authError();
     document.getElementById('login').classList.add('show');
+  }
+  // ログインなどのカードが画面を覆っているあいだは、Tab・Enter・コピーをブラウザに任せ、マップの操作に渡さない
+  for (const type of ['keydown', 'copy', 'cut', 'paste']) window.addEventListener(type, e => {
+    if (document.querySelector('#login.show, #cli-login.show, #cli-code.show, #public-gone.show')) e.stopImmediatePropagation();
+  }, true);
+  // CLI のログイン（mindmap login が /?cli_login=1&… を開く）。マップは読まず、許可を求める画面だけを出す。
+  // 許可すると、サーバーが確かめた 127.0.0.1 の戻り先へ1回きりのコードを渡す（src/auth.ts）。
+  async function showCliLogin() {
+    const params = new URLSearchParams(location.search);
+    const again = new URLSearchParams(params);
+    again.delete('auth'); again.delete('cli_login');
+    const google = '/api/auth/google/start?next=' + encodeURIComponent('/?cli_login=1&' + again);
+    document.getElementById('btn-google').href = google;
+    document.getElementById('btn-cli-switch').href = google;
+    const error = document.getElementById('cli-login-error');
+    let me = null;
+    try { me = await (await fetch('/api/auth/me')).json(); } catch (e) { /* サーバーなし */ }
+    if (me && !me.authenticated) { showLogin(); return; }
+    document.getElementById('cli-login-device').textContent = (params.get('device') || 'このコンピューター').slice(0, 64);
+    document.getElementById('cli-login-email').textContent = me ? me.email : '';
+    error.textContent = me ? authError() : 'サーバーに届きません。読み込み直してください';
+    document.getElementById('cli-login').classList.add('show');
+    document.querySelector('#cli-login .login-card').focus(); // 後ろの画面ではなく、カードのボタンから Tab で移れるように
+    const buttons = [document.getElementById('btn-cli-allow'), document.getElementById('btn-cli-deny')];
+    const answer = async allow => {
+      buttons.forEach(b => { b.disabled = true; });
+      error.textContent = '';
+      try {
+        const r = await fetch('/api/auth/cli/authorize', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ allow, redirect_uri: params.get('redirect_uri'), state: params.get('state'),
+            code_challenge: params.get('code_challenge'), device: params.get('device') }) });
+        const data = await r.json();
+        if (r.ok && params.has('manual')) { showCliCode(data.redirect); return; }
+        if (r.ok) { location.replace(data.redirect); return; }
+        error.textContent = data.error;
+      } catch (e) { error.textContent = 'サーバーに届きません。もう一度押してください'; }
+      buttons.forEach(b => { b.disabled = false; });
+    };
+    buttons[0].addEventListener('click', () => answer(true));
+    buttons[1].addEventListener('click', () => answer(false));
+  }
+  // mindmap login --no-browser のとき。CLI は別の端末にいて返事を受けられないので、貼り付けてもらう
+  function showCliCode(redirect) {
+    const text = new URL(redirect).search.slice(1), button = document.getElementById('btn-cli-copy');
+    document.getElementById('cli-code-text').textContent = text;
+    button.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(text); button.textContent = 'コピーしました'; }
+      catch (e) { getSelection().selectAllChildren(document.getElementById('cli-code-text')); }
+    });
+    document.getElementById('cli-login').classList.remove('show');
+    document.getElementById('cli-code').classList.add('show');
+    document.querySelector('#cli-code .login-card').focus(); // 後ろの画面ではなく、カードのボタンから Tab で移れるように
   }
   async function showAccount() {
     try {
@@ -2558,7 +2638,8 @@
   try { if (localStorage.getItem('mindmap-help-open') === '1') setPanel('help', true); } catch (e) { /* 無視 */ }
 
   // ---------- 起動 ----------
-  loadSpaces().then(loadInitial).then(data => {
+  if (!publicToken && new URLSearchParams(location.search).has('cli_login')) showCliLogin();
+  else loadSpaces().then(loadInitial).then(data => {
     if (data && data.login) { showLogin(); return; }
     if (publicToken && (!data || data.gone)) { showGone(); return; }
     if (new URLSearchParams(location.search).has('auth')) history.replaceState(null, '', '/');

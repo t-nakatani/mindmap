@@ -1,6 +1,6 @@
 [package]
 name = "mindmap"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "マインドマップ（https://mindmap.tomoya-12.workers.dev）を読み書きする CLI"
 repository = "https://github.com/t-nakatani/mindmap"
@@ -18,4 +18,7 @@ path = "src/main.rs"
 [dependencies]
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 serde_json = "1"
+# login の PKCE（乱数と SHA-256）。どちらも ureq の TLS がすでに使っているもの
+ring = "0.17"
+base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

@@ -21,19 +21,25 @@ Windows は `powershell -ExecutionPolicy Bypass -c "irm https://github.com/t-nak
 npm run dev                # 手元の開発サーバー http://127.0.0.1:4381（認証なし）
 ```
 
-CLI は既定で手元の開発サーバーにつなぎます。デプロイ先を使うときは `~/.config/mindmap/env` に書きます（環境変数でも同じ。環境変数が優先）。
+CLI は既定で手元の開発サーバーにつなぎます。デプロイ先（https://mindmap.tomoya-12.workers.dev）を使うときは、一度ログインします。
 
 ```sh
-MINDMAP_URL=https://mindmap.tomoya-12.workers.dev
-MINDMAP_TOKEN=<API トークン>
+mindmap login                # ブラウザが開く。人が「許可する」を押すと、その人の Google アカウントのマップにつながる
+mindmap login --no-browser   # SSH 先など。出てきた URL を手元のブラウザで開いて許可し、画面の文字を貼り付ける
+mindmap whoami               # だれとして、どのサーバーにつながっているか
+mindmap logout               # ログアウト。--all はほかの端末の CLI もすべて
 ```
 
-`ログインしていません` と出たら、`MINDMAP_TOKEN` を確かめてください。トークンの値は出力に書かないでください。
+許可は人が押すものです。エージェントは `mindmap login` を実行し、許可を頼んで待ってください（5分で切れます）。
+ログインは `~/.config/mindmap/credentials.json` に入り、最後に使ってから90日で切れます。`ログインしていません` と出たら、もう一度 `mindmap login` を実行します。
+
+`mindmap login` の代わりに、`~/.config/mindmap/env` か環境変数の `MINDMAP_URL`・`MINDMAP_TOKEN` でもつなげます。優先順は、環境変数、login、env ファイルです。
+トークンの値は出力に書かないでください。
 
 ## 領域と共有
 
 マップはログインする Google アカウントごとの「領域」に入っています。領域は `s_` で始まる ID で区別します。
-API トークンは `OWNER_EMAIL` の人として動き、その人の領域を読み書きします。手元で認証なしのときは、領域は `local` の1つだけです。
+`mindmap login` した CLI は、許可した人の領域を読み書きします（`API_TOKEN` を使うときは `OWNER_EMAIL` の人）。手元で認証なしのときは、領域は `local` の1つだけです。
 
 ```sh
 mindmap spaces # 開ける領域。* が自分の領域、ほかは共有されたもの（閲覧のみ）
@@ -164,12 +170,12 @@ printf -- '- 法務\n- 技術\n' | mindmap import - --under リスク   # 標準
 - 画面のデザインは Figma の [Mind Map — UI](https://www.figma.com/design/qOSm5azBhDhv6g30qS23aS) が正。色・余白・角丸は Figma の変数と同じ名前の CSS 変数（`:root` の `--color-*`・`--space-*`・`--radius-*`）だけを使い、値を直接書かない。画面を変えるときは Figma の Screens と Components を先に直す（Figma の MCP で読み書きできる）。
 - `public/index.html`: ページ。1ファイルで依存なし。読み書きは `/api/map`（版番号つき）、変更は `/api/ws`（WebSocket）で受ける。共有された領域は `?space=` を付けて開き、閲覧のみになる。
 - `src/worker.ts`: 入口。ページは静的アセット（`public/`）が配る。`/api/` は、名簿 `main` で権限を確かめてから、領域の Durable Object へ渡す。
-- `src/auth.ts`: Google ログイン（ブラウザ）と API トークン（CLI）の確認。セッションはアカウント ID を持つ。名簿 `main` の中で動く。
+- `src/auth.ts`: Google ログイン（ブラウザ）、CLI のログイン（`mindmap login`）とそのトークン、`API_TOKEN` の確認。セッションと CLI のトークンはアカウント ID を持つ。名簿 `main` の中で動く。
 - `src/directory.ts`: 名簿。アカウント（Google の sub に結び付けた `a_…`）、領域（`s_…`、今は1人1つ）、共有（領域 → 閲覧者）。
 - `src/store.ts`: Durable Object `MindmapStore`。名簿 `main` と、領域ごとの `space:<領域ID>` の2つの役で使う。領域は全マップと「今選んでいるマップ」を SQLite に持ち、API と WebSocket の配信を受け持つ。手元で認証なしのときは `main` が領域 `local` を兼ねる。
 - `lib/map.ts`: ノードの解決、追加・移動・削除、箇条書きの読み書き。Durable Object が使う。
 - `lib/ops.ts`: CLI の操作（add・move など）を、名前の解決ごとマップに当てる。Durable Object が呼ぶ。
-- `cli/`: Rust の CLI（`mindmap`）。API を呼ぶだけの薄いクライアントで、マップの形やノードの解決を持たない。`show`・`export` の文字も `GET /api/outline` でサーバーが作る。マップの形や操作を変えるときは、`lib/` と `src/store.ts` を直せば CLI はそのまま使える。新しいコマンドや引数を足すときだけ `cli/src/main.rs` を直す。
+- `cli/`: Rust の CLI（`mindmap`）。API を呼ぶだけの薄いクライアントで、マップの形やノードの解決を持たない。`show`・`export` の文字も `GET /api/outline` でサーバーが作る。マップの形や操作を変えるときは、`lib/` と `src/store.ts` を直せば CLI はそのまま使える。新しいコマンドや引数を足すときだけ `cli/src/main.rs` を直す。ログインは `cli/src/login.rs`。
   `cargo build --release` で `target/release/mindmap` ができる。確かめるときは `MINDMAP_URL=http://127.0.0.1:4381` を付け、`~/.config/mindmap/env` のデプロイ先を使わない。
 - 配布は cargo-dist（`dist-workspace.toml`、`.github/workflows/release.yml`）。`cli/Cargo.toml` の `version` を上げてコミットし、`v0.2.0` のようなタグを push すると、macOS・Linux・Windows のバイナリとインストーラーが GitHub Releases に出る。設定を変えたら `dist generate` でワークフローを作り直す。
 - `cloudflare.config.ts`: Worker・binding・Durable Object・secret の宣言と、デプロイ先のアカウント。`wrangler.config.ts`: 静的アセットの置き場と手元の開発サーバーのポート。
