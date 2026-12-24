@@ -292,6 +292,7 @@
   .login-card { display: flex; flex-direction: column; align-items: center; gap: var(--space-12); width: min(320px, calc(100% - 32px)); box-sizing: border-box;
     padding: var(--space-32) var(--space-32) var(--space-24); border-radius: var(--radius-xl); background: var(--color-bg-popover);
     border: 1px solid var(--color-border-panel); box-shadow: var(--shadow-popover); text-align: center; }
+  .login-card:focus { outline: none; }
   .login-card svg { width: 40px; height: 40px; }
   .login-card h1 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
   .login-card p { margin: 0; color: var(--color-text-secondary); font-size: 12px; overflow-wrap: anywhere; }
@@ -521,7 +522,7 @@
 </div>
 
 <div id="cli-login">
-  <div class="login-card">
+  <div class="login-card" tabindex="-1">
     <svg aria-hidden="true"><use href="#i-logo"/></svg>
     <h1>CLI のログイン</h1>
     <p><span id="cli-login-device"></span> の mindmap コマンドが、あなたのマップを読み書きできるようになります。自分で mindmap login を実行したときだけ許可してください。</p>
@@ -534,7 +535,7 @@
 </div>
 
 <div id="cli-code">
-  <div class="login-card">
+  <div class="login-card" tabindex="-1">
     <svg aria-hidden="true"><use href="#i-logo"/></svg>
     <h1>CLI のログイン</h1>
     <p>次の文字をコピーして、ターミナルに貼り付けてください。2分で使えなくなります。</p>
@@ -1214,6 +1215,10 @@
     document.getElementById('login-error').textContent = authError();
     document.getElementById('login').classList.add('show');
   }
+  // ログインなどのカードが画面を覆っているあいだは、Tab・Enter・コピーをブラウザに任せ、マップの操作に渡さない
+  for (const type of ['keydown', 'copy', 'cut', 'paste']) window.addEventListener(type, e => {
+    if (document.querySelector('#login.show, #cli-login.show, #cli-code.show, #public-gone.show')) e.stopImmediatePropagation();
+  }, true);
   // CLI のログイン（mindmap login が /?cli_login=1&… を開く）。マップは読まず、許可を求める画面だけを出す。
   // 許可すると、サーバーが確かめた 127.0.0.1 の戻り先へ1回きりのコードを渡す（src/auth.ts）。
   async function showCliLogin() {
@@ -1231,6 +1236,7 @@
     document.getElementById('cli-login-email').textContent = me ? me.email : '';
     error.textContent = me ? authError() : 'サーバーに届きません。読み込み直してください';
     document.getElementById('cli-login').classList.add('show');
+    document.querySelector('#cli-login .login-card').focus(); // 後ろの画面ではなく、カードのボタンから Tab で移れるように
     const buttons = [document.getElementById('btn-cli-allow'), document.getElementById('btn-cli-deny')];
     const answer = async allow => {
       buttons.forEach(b => { b.disabled = true; });
@@ -1240,7 +1246,7 @@
           body: JSON.stringify({ allow, redirect_uri: params.get('redirect_uri'), state: params.get('state'),
             code_challenge: params.get('code_challenge'), device: params.get('device') }) });
         const data = await r.json();
-        if (r.ok && allow && params.has('manual')) { showCliCode(data.redirect); return; }
+        if (r.ok && params.has('manual')) { showCliCode(data.redirect); return; }
         if (r.ok) { location.replace(data.redirect); return; }
         error.textContent = data.error;
       } catch (e) { error.textContent = 'サーバーに届きません。もう一度押してください'; }
@@ -1259,6 +1265,7 @@
     });
     document.getElementById('cli-login').classList.remove('show');
     document.getElementById('cli-code').classList.add('show');
+    document.querySelector('#cli-code .login-card').focus(); // 後ろの画面ではなく、カードのボタンから Tab で移れるように
   }
   async function showAccount() {
     try {
