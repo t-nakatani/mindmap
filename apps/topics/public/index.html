@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>トピック整理</title>
+<meta name="theme-color" content="#1c1c1e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="トピック">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<style>
+  /* デザイン: Claude の Design キャンバス「トピック整理 PWA デザイン」（一覧・トピックの経緯の2画面）。
+     マインドマップ本体とは別の見た目なので Figma「Mind Map — UI」の値は使わないが、変数の名前は同じ --color-*・--space-*・--radius-* の形にそろえ、値はこの :root だけに書く。 */
+  :root {
+    color-scheme: dark;
+    --color-bg-canvas: #1c1c1e; --color-bg-panel: #2a2a2d; --color-bg-control: #2c2c2f; --color-border-subtle: #2c2c2f; --color-border-strong: #3a3a3e;
+    --color-text-primary: #f2f2f4; --color-text-body: #c7c7cc; --color-text-secondary: #a1a1a8; --color-text-tertiary: #8e8e94;
+    --color-text-accent: #0a84ff; --color-state-me: #0a84ff; --color-state-wait: #ffb340; --color-state-done: #30d158; --color-state-drop: #8e8e94; --color-state-reopen: #ffb340;
+    --color-bg-active: #5a5a5e; --color-text-on-done: #0b2a14; --color-text-on-warm: #1c1c1e; --color-text-danger: #ff6961; --color-shadow-strong: #0008; --color-shadow-soft: #0006;
+    --radius-s: 8px; --radius-m: 10px; --radius-l: 14px; --radius-xl: 16px;
+    --space-xs: 4px; --space-s: 8px; --space-m: 12px; --space-l: 16px; --space-xl: 20px;
+    --top: env(safe-area-inset-top, 0px); --bottom: env(safe-area-inset-bottom, 0px);
+    --font: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; background: var(--color-bg-canvas); color: var(--color-text-primary); font: 16px/1.5 var(--font); overflow: hidden; overscroll-behavior: none; }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--color-text-accent); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  #app { position: fixed; inset: 0; overflow: hidden; overflow: clip; }
+  .hs { scrollbar-width: none; } .hs::-webkit-scrollbar { display: none; }
+
+  .screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--color-bg-canvas); }
+  header { padding: calc(var(--top) + 14px) 20px 0; }
+  header .sub { font-size: 13px; color: var(--color-text-secondary); min-height: 20px; }
+  header h1 { margin: 2px 0 12px; font-size: 32px; line-height: 1.1; font-weight: 700; }
+  .seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: var(--color-bg-control); border-radius: var(--radius-m); padding: 3px; }
+  .seg button { min-height: 36px; border: 0; border-radius: var(--radius-s); background: transparent; font-weight: 600; font-size: 14px; }
+  .seg button[aria-selected="true"] { background: var(--color-bg-active); }
+
+  .pull { height: 0; overflow: hidden; display: flex; align-items: flex-end; justify-content: center; color: var(--color-text-tertiary); font-size: 12px; transition: height .2s; }
+  .pager { flex: 1; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; margin-top: 8px; }
+  .page { flex: 0 0 100%; scroll-snap-align: start; overflow-y: auto; padding-bottom: calc(var(--bottom) + 80px); -webkit-overflow-scrolling: touch; }
+  .row { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; border-bottom: 1px solid var(--color-border-subtle); }
+  .row .main { flex: 0 0 100%; scroll-snap-align: start; display: flex; gap: var(--space-m); align-items: flex-start; padding: 14px var(--space-xl); background: var(--color-bg-canvas); color: var(--color-text-primary); text-decoration: none; border: 0; text-align: left; }
+  .row .act { flex: 0 0 96px; scroll-snap-align: end; border: 0; font-weight: 700; font-size: 14px; color: var(--color-text-on-warm); }
+  .mark { flex: none; margin-top: 6px; width: 11px; height: 11px; background: var(--c); }
+  .mark.me { --c: var(--color-state-me); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+  .mark.wait { --c: var(--color-state-wait); border-radius: 50%; }
+  .mark.done { --c: var(--color-state-done); border-radius: 2px; }
+  .mark.drop { --c: var(--color-state-drop); clip-path: inset(35% 0 35% 0); }
+  .body { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+  .head { display: flex; gap: var(--space-s); align-items: baseline; }
+  .title { flex: 1; font-size: 17px; font-weight: 650; line-height: 1.4; }
+  .when { flex: none; font-size: 12px; color: var(--color-text-tertiary); }
+  .line { font-size: 14px; color: var(--color-text-body); line-height: 1.5; }
+  .meta { font-size: 12px; color: var(--color-text-tertiary); display: flex; gap: var(--space-m); }
+  .st { font-weight: 600; }
+  .st.me { color: var(--color-state-me); } .st.wait { color: var(--color-state-wait); } .st.done { color: var(--color-state-done); } .st.drop { color: var(--color-state-drop); }
+  .hint { padding: 14px var(--space-xl); font-size: 12px; color: var(--color-text-tertiary); }
+  .empty { padding: 40px 20px; text-align: center; color: var(--color-text-secondary); }
+
+  .toast { position: fixed; left: 16px; right: 16px; bottom: calc(var(--bottom) + 18px); background: var(--color-border-strong); border-radius: var(--radius-l); padding: 10px 10px 10px 16px; display: flex; align-items: center; gap: var(--space-m); font-size: 14px; box-shadow: 0 8px 30px var(--color-shadow-strong); z-index: 5; }
+  .toast span { flex: 1; }
+  .toast button { min-height: 40px; border: 0; background: transparent; color: var(--color-text-accent); font-weight: 700; padding: 0 10px; }
+
+  /* 経緯の画面は一覧の上に右から重なる。左の端から右へ引くと戻る。 */
+  #detail { transform: translateX(100%); transition: transform .25s ease-out; z-index: 3; box-shadow: -10px 0 30px var(--color-shadow-soft); }
+  #detail.open { transform: none; }
+  #detail.drag { transition: none; }
+  .back { padding: calc(var(--top) + 6px) 8px 0; }
+  .back button { min-height: 44px; display: flex; align-items: center; gap: 4px; padding: 0 10px; border: 0; background: transparent; color: var(--color-text-accent); font-size: 16px; }
+  .scroll { flex: 1; overflow-y: auto; padding: 4px 20px 24px; }
+  .dhead { display: flex; gap: var(--space-s); align-items: center; font-size: 13px; }
+  .dhead .mark { margin-top: 0; }
+  #detail h2 { margin: 6px 0 16px; font-size: 26px; line-height: 1.3; font-weight: 700; }
+  .card { background: var(--color-bg-panel); border-radius: var(--radius-xl); padding: var(--space-l); display: flex; flex-direction: column; gap: var(--space-m); }
+  .k { font-size: 12px; color: var(--color-text-tertiary); }
+  .v { font-size: 15px; line-height: 1.6; }
+  h3 { font-size: 13px; font-weight: 600; color: var(--color-text-tertiary); margin: 22px 0 8px; }
+  .log { display: flex; gap: var(--space-m); }
+  .rail { flex: none; width: 12px; display: flex; flex-direction: column; align-items: center; }
+  .rail i { width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; background: var(--color-bg-active); }
+  .log:first-child .rail i { background: var(--color-text-accent); }
+  .rail b { flex: 1; width: 2px; background: var(--color-border-strong); margin-top: 4px; }
+  .log .c { flex: 1; padding-bottom: 18px; }
+  .q { font-size: 16px; font-weight: 600; line-height: 1.45; margin-top: 2px; }
+  .w { font-size: 14px; color: var(--color-text-body); line-height: 1.55; margin-top: 2px; }
+  .bar { flex: none; padding: 12px 20px calc(var(--bottom) + 16px); background: var(--color-bg-canvas); border-top: 1px solid var(--color-border-subtle); display: flex; gap: var(--space-m); }
+  .bar a, .bar button { flex: 1; min-height: 50px; border: 0; border-radius: var(--radius-l); font-weight: 600; font-size: 15px; display: flex; align-items: center; justify-content: center; text-decoration: none; }
+  .bar .sec { background: var(--color-bg-control); color: var(--color-text-primary); }
+  .bar .pri { background: var(--color-state-done); color: var(--color-text-on-done); font-weight: 700; }
+  .bar .pri.reopen { background: var(--color-state-reopen); color: var(--color-text-on-warm); }
+  .bar .sec[aria-disabled="true"] { opacity: .4; pointer-events: none; }
+  .err { color: var(--color-text-danger); padding: 20px; font-size: 14px; }
+  @media (prefers-reduced-motion: reduce) { #detail, .pull { transition: none; } }
+</style>
+</head>
+<body>
+<div id="app">
+<div class="screen" id="list">
+  <header>
+    <div class="sub" id="sub"></div>
+    <h1>トピック整理</h1>
+    <div class="seg" role="tablist" aria-label="状態">
+      <button type="button" role="tab" id="tab-open" aria-selected="true" aria-controls="page-open">進行中</button>
+      <button type="button" role="tab" id="tab-done" aria-selected="false" aria-controls="page-done">完了</button>
+    </div>
+  </header>
+  <div class="pull" id="pull" aria-hidden="true">離すと更新</div>
+  <div class="pager hs" id="pager">
+    <section class="page hs" id="page-open" role="tabpanel" aria-labelledby="tab-open"></section>
+    <section class="page hs" id="page-done" role="tabpanel" aria-labelledby="tab-done"></section>
+  </div>
+</div>
+<div class="screen" id="detail" aria-hidden="true"></div>
+</div>
+<div class="toast" id="toast" role="status" hidden><span id="toast-text"></span><button type="button" id="undo">元に戻す</button></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
