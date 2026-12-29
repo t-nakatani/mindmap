@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='5' width='26' height='24' rx='5' fill='%232f6feb'/%3E%3Cpath d='M10 17l4 4 8-9' stroke='white' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>/* shared/base.css */</style>
+<style>
+  .page { max-width: 960px; margin: 0 auto; padding: var(--space-24) var(--space-16) var(--space-32); }
+
+  .github { box-sizing: border-box; margin-left: auto; flex: none; color: var(--color-text-primary); }
+  .github svg { width: var(--size-icon); height: var(--size-icon); fill: currentColor; }
+
+  /* ---------- マインドマップ ---------- */
+  .map-card { background: var(--color-bg-panel); border: 1px solid var(--color-border-panel); border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-panel); overflow: hidden; }
+  mind-map { height: var(--map-height, max(360px, calc(60vh - 80px))); }
+  .resize { height: var(--space-12); cursor: ns-resize; display: grid; place-items: center; touch-action: none;
+    border-top: 1px solid var(--color-border-panel); }
+  .resize::before { content: ""; width: 40px; height: 4px; border-radius: var(--radius-full); background: var(--color-border-control); }
+
+  /* ---------- 紐付け（ノード ↔ Claude のプロジェクト・スレッド） ---------- */
+  .links { margin-top: var(--space-12); background: var(--color-bg-panel); border: 1px solid var(--color-border-panel);
+    border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); overflow: hidden; }
+  .links-head { display: flex; align-items: baseline; gap: var(--space-8); padding: var(--space-12) var(--space-16) var(--space-8); }
+  .links-head h2 { font-size: 14px; font-weight: 600; margin: 0; }
+  .links-head small, .links-empty { color: var(--color-text-secondary); }
+  .links-empty { padding: 0 var(--space-16) var(--space-12); margin: 0; }
+  .link-row { display: grid; grid-template-columns: var(--space-12) minmax(0, 1fr) minmax(0, 1.3fr) 6em; gap: var(--space-12);
+    align-items: center; padding: var(--space-8) var(--space-16); border-top: 1px solid var(--color-border-panel); }
+  .link-dot { width: var(--space-8); height: var(--space-8); border-radius: var(--radius-full); background: var(--status); }
+  .link-node { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .link-node.gone { color: var(--color-text-secondary); font-weight: 400; }
+  .link-pj a, .link-pj span { color: var(--color-text-link); text-decoration: none; }
+  .link-pj a:hover { text-decoration: underline; }
+  .link-pj small { display: block; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .link-status { text-align: right; font-size: 12px; font-weight: 600; color: var(--status); white-space: nowrap; }
+  .st-wait { --status: var(--color-text-danger); }
+  .st-work { --status: var(--color-text-accent); }
+  .st-done { --status: var(--color-branch-3); }
+  .links details { border-top: 1px solid var(--color-border-panel); padding: var(--space-8) var(--space-16); color: var(--color-text-secondary); }
+  .links summary { cursor: pointer; }
+  .links details p { margin: var(--space-8) 0 var(--space-2); color: var(--color-text-primary); }
+  @media (max-width: 640px) { .link-row { grid-template-columns: var(--space-12) minmax(0, 1fr) 6em; } .link-pj { grid-column: 2 / 4; grid-row: 2; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <!-- shared/day-nav.html -->
+    <a class="icon-btn github" href="https://github.com/t-nakatani/mindmap/tree/main/apps/daily" target="_blank" rel="noopener" title="GitHub で開く" aria-label="GitHub で開く"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656"/></svg></a>
+  </header>
+  <section class="map-card">
+    <mind-map id="map" default-layout="right"></mind-map>
+    <div class="resize" id="resize" title="ドラッグで高さを変える"></div>
+  </section>
+  <section class="links" id="links" aria-labelledby="links-title">
+    <div class="links-head"><h2 id="links-title">紐付け</h2><small id="links-sum"></small></div>
+    <div id="links-rows"></div>
+    <p class="links-empty" id="links-empty" hidden>まだ紐付けはありません。</p>
+    <details id="links-un" hidden><summary id="links-un-sum"></summary><p id="links-un-list"></p></details>
+  </section>
+</div>
+<script type="module" src="/assets/main.js"></script>
+</body>
+</html>

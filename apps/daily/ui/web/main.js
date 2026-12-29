@@ -1,19 +1,18 @@
-// 日次マップのページ。部品は npm パッケージとして読み、esbuild で public/assets/main.js にまとめる（npm run page）。
+// 普通の画面（ブラウザで開くページ）。部品は npm パッケージとして読み、ui/build.mjs が public/ にまとめる（npm run page）。
 import { defineMindMap, httpStore } from '@t-nakatani/mindmap-element';
+import { addDays, heading, label, today } from '../shared/days.ts';
+import { dayNav } from '../shared/day-nav.js';
 defineMindMap();
 
 const $ = id => document.getElementById(id);
-const WD = ['日', '月', '火', '水', '木', '金', '土'];
-const localDay = (d = new Date()) => d.toLocaleDateString('sv-SE');
-const addDays = (day, n) => { const d = new Date(day + 'T00:00:00'); d.setDate(d.getDate() + n); return localDay(d); };
-const label = day => { const d = new Date(day + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）`; };
 // /2026-12-01 はその日。/today（と /）は今日の日付のページの別名で、日付が変わればその日を開く。
 // /long は日付をまたいで続く長期マップ（マップ名 daily-long）。
-const dayFromPath = () => (/^\/(\d{4}-\d{2}-\d{2})$/.exec(location.pathname) || [])[1] || localDay();
+const dayFromPath = () => (/^\/(\d{4}-\d{2}-\d{2})$/.exec(location.pathname) || [])[1] || today();
 const longFromPath = () => /^\/long\/?$/.test(location.pathname);
 const onToday = () => !longFromPath() && !/^\/\d{4}-\d{2}-\d{2}$/.test(location.pathname);
 
 let day = dayFromPath(), long = longFromPath();
+const linkKey = () => long ? 'long' : day;
 const map = $('map');
 
 // マップの高さ（覚えておく）
@@ -30,26 +29,20 @@ $('resize').addEventListener('pointerdown', e => {
   $('resize').addEventListener('pointerup', up, { once: true });
 });
 
+// 前後の日の [ と ] は、このページだけのキー
+$('prev').title += '（[）'; $('next').title += '（]）';
+const draw = dayNav({
+  today,
+  // 今日のボタンと、長期から今日へ戻るときは /today にする
+  go: (next, from) => next === 'long' ? goLong() : go(next, from !== 'step' && next === today() ? '/today' : '/' + next),
+});
 function show() {
   queueMicrotask(loadLinks);
-  const today = localDay();
-  $('tab-day').setAttribute('aria-selected', String(!long));
-  $('tab-long').setAttribute('aria-selected', String(long));
-  $('prev').disabled = $('next').disabled = long;
-  $('today').hidden = long;
-  if (long) {
-    $('title').textContent = '長期マップ';
-    document.title = '長期マップ — Daily';
-    map.setAttribute('root-title', '長期');
-    map.store = httpStore({ base: '/api/mindmap', name: 'daily-long' });
-    return;
-  }
-  $('title').textContent = label(day);
-  document.title = `${label(day)} — Daily`;
-  $('today').toggleAttribute('aria-current', day === today);
-  if (day === today) $('today').setAttribute('aria-current', 'date');
-  map.setAttribute('root-title', label(day));
-  map.store = httpStore({ base: '/api/mindmap', name: `daily-${day}` });
+  const key = linkKey();
+  draw(key);
+  document.title = `${heading(key)} — Daily`;
+  map.setAttribute('root-title', label(key));
+  map.store = httpStore({ base: '/api/mindmap', name: `daily-${key}` });
 }
 function go(next, path = '/' + next) {
   if (!long && next === day && location.pathname === path) return;
@@ -65,12 +58,6 @@ function goLong() {
   history.pushState(null, '', '/long');
   show();
 }
-$('tab-long').onclick = goLong;
-// 今日のタブは、長期を開く前に見ていた日へ戻る（今日なら /today）
-$('tab-day').onclick = () => { if (long) go(day, day === localDay() ? '/today' : '/' + day); };
-$('prev').onclick = () => go(addDays(day, -1));
-$('next').onclick = () => go(addDays(day, 1));
-$('today').onclick = () => go(localDay(), '/today');
 addEventListener('popstate', () => { day = dayFromPath(); long = longFromPath(); show(); });
 // [ と ] で日を動かす（マップの中では効かない）
 addEventListener('keydown', e => {
@@ -82,7 +69,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('pagehide', () => map.flush?.());
 // /today を開いたまま日付が変わったら、新しい今日へ移る
-function followToday() { if (onToday() && localDay() !== day) { day = localDay(); show(); } }
+function followToday() { if (onToday() && today() !== day) { day = today(); show(); } }
 addEventListener('focus', followToday);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) followToday(); });
 setInterval(followToday, 60000);
@@ -93,7 +80,6 @@ const STATUS = { wait: 'あなた待ち', work: '作業中', done: '完了' };
 const ORDER = { wait: 0, work: 1, done: 2 };
 let nodes = new Map(); // id → { text, depth1 }（中心のすぐ下の枝か）
 let links = [];
-const linkKey = () => long ? 'long' : day;
 function readNodes(m) {
   const all = new Map((m?.nodes || []).map(n => [n.id, n]));
   nodes = new Map([...all.values()].map(n => [n.id, { text: n.text, top: !!n.parentId && !all.get(n.parentId)?.parentId }]));
@@ -124,9 +110,8 @@ function renderLinks() {
 let loading = 0;
 async function loadLinks() {
   const key = linkKey(), mine = ++loading;
-  const name = key === 'long' ? 'daily-long' : `daily-${key}`;
   try {
-    const [lr, mr] = await Promise.all([fetch(`/api/links?day=${key}`), fetch(`/api/mindmap/map?name=${name}`)]);
+    const [lr, mr] = await Promise.all([fetch(`/api/links?day=${key}`), fetch(`/api/mindmap/map?name=daily-${key}`)]);
     if (mine !== loading) return;
     links = lr.ok ? (await lr.json()).links : [];
     readNodes(mr.ok ? await mr.json() : null);

@@ -1,13 +1,13 @@
 // 日次 ToDo の入口。ページ（public/）は静的アセット、/api/ は人ごとの Durable Object（DailyStore）へ渡す。
 // 日付のページ（/2026-11-27）と今日の別名（/today）と長期マップ（/long）は index.html を返し、どの日を開くかはページが URL から決める。
 //
-// エージェント向けに /mcp（src/mcp.ts）を持つ。入口は OAuth（workers-oauth-provider、トークンは KV の OAUTH_KV）。
+// エージェント向けに /mcp（src/mcp）を持つ。入口は OAuth（workers-oauth-provider、トークンは KV の OAUTH_KV）。
 // - /authorize: 許可の画面。Cloudflare Access の内側なので、Access を通った本人だけが許可できる
 // - /mcp・/token・/register・/.well-known/*: Access の外（バイパス）。/mcp は OAuth のトークンで本人を確かめる
 import { OAuthProvider, AuthorizationError, CimdFetchError } from '@cloudflare/workers-oauth-provider';
 import type { ConsentDescription, OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { who } from './access.ts';
-import { handleMcp } from './mcp.ts';
+import { handleMcp } from './mcp/index.ts';
 export { DailyStore } from './store.ts';
 
 const USER_HEADER = 'X-Daily-User';

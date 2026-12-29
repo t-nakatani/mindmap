@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ToDo マップ</title>
-<style>/* PAGE_STYLE */</style>
+<style>/* shared/base.css */</style>
 <style>
   /* Claude の中だけの違い。高さは、会話の中では決まった高さ、横のパネルと全画面では枠いっぱい */
   body { box-sizing: border-box; display: flex; flex-direction: column; }
@@ -24,14 +24,7 @@
 </head>
 <body>
 <header>
-  <div class="segment" role="tablist" aria-label="マップ">
-    <button role="tab" id="tab-day" aria-selected="true">今日</button>
-    <button role="tab" id="tab-long" aria-selected="false">長期</button>
-  </div>
-  <button class="icon-btn" id="prev" title="前の日" aria-label="前の日">←</button>
-  <h1 id="title"></h1>
-  <button class="icon-btn" id="next" title="次の日" aria-label="次の日">→</button>
-  <button class="chip" id="today">今日</button>
+  <!-- shared/day-nav.html -->
   <div class="tail">
     <button class="icon-btn" id="browser" title="ブラウザで開く" aria-label="ブラウザで開く"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5L8 8M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3"/></svg></button>
     <button class="icon-btn" id="expand" title="大きく開く" aria-label="大きく開く" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg></button>
@@ -39,6 +32,6 @@
 </header>
 <div class="notice" id="notice" role="alert" hidden><span id="notice-text"></span><button class="chip" id="retry">もう一度</button></div>
 <mind-map id="map" default-layout="right"></mind-map>
-<script type="module">/* SCRIPT */</script>
+<script type="module">/* main.js */</script>
 </body>
 </html>

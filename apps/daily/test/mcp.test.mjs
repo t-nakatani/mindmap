@@ -1,7 +1,7 @@
 // MCP の口のうち、会話の中に出す画面（map_open と画面専用の道具）を確かめる。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleMcp } from '../src/mcp.ts';
+import { handleMcp } from '../src/mcp/index.ts';
 import { memoryApi } from './memory-api.mjs';
 
 function server(maps) {

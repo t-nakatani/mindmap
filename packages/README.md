@@ -10,7 +10,7 @@
 
 ## 使い方（ブラウザ）
 
-バンドラーを使うアプリはパッケージとして読む（`apps/daily/page/main.js` が例。esbuild でまとめている）。
+バンドラーを使うアプリはパッケージとして読む（`apps/daily/ui/web/main.js` が例。esbuild でまとめている）。
 使わないページは、1ファイルにまとめた `dist/mindmap-element.js`（`npm run build -w @t-nakatani/mindmap-element`、mindmap-core を含む）を置いて読む。
 
 ```html

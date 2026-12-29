@@ -1,20 +1,16 @@
 // Claude の会話の中に出すマップの画面（MCP Apps）。道具 map_open が出す。
-// ページ（main.js）との違いは保存の通り道だけで、HTTP の代わりに MCP の道具（map_load・map_save・link_meta）を Claude 経由で呼ぶ。
+// 普通の画面（ui/web）との違いは保存の通り道だけで、HTTP の代わりに MCP の道具（map_load・map_save・link_meta）を Claude 経由で呼ぶ。
 // ログインは要らない（コネクタの OAuth で本人が決まっている）。
 import { App } from '@modelcontextprotocol/ext-apps';
 import { defineMindMap } from '@t-nakatani/mindmap-element';
+import { heading, label, todayTokyo as today } from '../shared/days.ts';
+import { dayNav } from '../shared/day-nav.js';
 defineMindMap();
 
 const SITE = 'https://daily-todo.tomoya-12.workers.dev';
 const POLL_MS = 10000; // Claude やほかの画面での変更を読みに行く間隔
 const $ = id => document.getElementById(id);
 const map = $('map');
-const WD = ['日', '月', '火', '水', '木', '金', '土'];
-// 道具の「今日」と同じ、東京の日付
-const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
-const utc = day => new Date(day + 'T00:00:00Z');
-const addDays = (day, n) => { const d = utc(day); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-const label = day => { const d = utc(day); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}（${WD[d.getUTCDay()]}）`; };
 
 const app = new App({ name: 'daily-todo-map', version: '1.0.0' }, { availableDisplayModes: ['inline', 'fullscreen'] });
 
@@ -30,7 +26,7 @@ let now = null;
 const unsent = new Map();
 function drawNotice() {
   const [day, left] = unsent.entries().next().value || [];
-  const n = left ? { text: `${day === 'long' ? '長期マップ' : label(day)}の変更を保存できませんでした: ${left.why}`, again: () => (day === current && !map.store ? show(day) : resend(day)) } : now;
+  const n = left ? { text: `${heading(day)}の変更を保存できませんでした: ${left.why}`, again: () => (day === current && !map.store ? show(day) : resend(day)) } : now;
   $('notice').hidden = !n;
   $('notice-text').textContent = n?.text || '';
   $('retry').hidden = !n?.again;
@@ -43,7 +39,7 @@ async function resend(day) {
   try {
     const res = await tool('map_save', { day, baseVersion: left.baseVersion, map: left.map });
     if (unsent.get(day) === left) unsent.delete(day);
-    if (res.conflict) notice(`${day === 'long' ? '長期マップ' : label(day)}は別の場所で先に更新されていたので、その最新を残しました`);
+    if (res.conflict) notice(`${heading(day)}は別の場所で先に更新されていたので、その最新を残しました`);
   } catch (e) { left.why = e.message; }
   $('retry').disabled = false;
   drawNotice();
@@ -103,18 +99,12 @@ function toolStore(day, first) {
 }
 
 // ---------- 日付 ----------
-let current = null, lastDay = null, turn = 0;
+let current = null, turn = 0;
+const draw = dayNav({ today, go: day => { if (day !== current) show(day); } });
 async function show(day) {
   const mine = ++turn;
-  if (day !== 'long') lastDay = day;
   current = day;
-  const long = day === 'long';
-  $('tab-day').setAttribute('aria-selected', String(!long));
-  $('tab-long').setAttribute('aria-selected', String(long));
-  $('prev').disabled = $('next').disabled = long;
-  $('today').hidden = long;
-  if (day === today()) $('today').setAttribute('aria-current', 'date'); else $('today').removeAttribute('aria-current');
-  $('title').textContent = long ? '長期マップ' : label(day);
+  draw(day);
   notice('');
   map.store = null; // 書きかけは前の日へ送られる
   map.style.visibility = 'hidden'; // 読み終わるまで、前の日のマップを触れないようにする
@@ -125,18 +115,13 @@ async function show(day) {
   try {
     const first = await tool('map_load', { day });
     if (mine !== turn) return;
-    map.setAttribute('root-title', long ? '長期' : label(day));
+    map.setAttribute('root-title', label(day));
     map.store = toolStore(day, first);
     map.style.visibility = '';
   } catch (e) {
     if (mine === turn) notice(`読み込めませんでした: ${e.message}`, () => show(day));
   }
 }
-$('tab-long').onclick = () => { if (current !== 'long') show('long'); };
-$('tab-day').onclick = () => { if (current === 'long') show(lastDay || today()); };
-$('prev').onclick = () => show(addDays(current, -1));
-$('next').onclick = () => show(addDays(current, 1));
-$('today').onclick = () => { if (current !== today()) show(today()); };
 
 // ---------- リンク。枠の中からは直接開けないので、Claude に開いてもらう ----------
 const openUrl = url => { app.openLink({ url }).catch(() => {}); };
