@@ -49,18 +49,19 @@ function toolStore(day, first) {
       }
     },
     subscribe(cb) {
-      let busy = false;
+      let busy = false, closed = false;
       const poll = async () => {
         if (busy || document.hidden || !onScreen) return;
         busy = true;
         try {
           const got = await tool('map_load', { day, known });
+          if (closed) return; // 待っている間に別の日へ移った。版番号は日ごとなので、混ぜると前の日のマップが出てしまう
           if (got.map && got.version > known) { known = got.version; cb(got); }
         } catch { /* 次の回でまた読む */ } finally { busy = false; }
       };
       const timer = setInterval(poll, POLL_MS);
       document.addEventListener('visibilitychange', poll);
-      return () => { clearInterval(timer); document.removeEventListener('visibilitychange', poll); };
+      return () => { closed = true; clearInterval(timer); document.removeEventListener('visibilitychange', poll); };
     },
     // アイコンと画像は外のサイトにあって Claude の中では読めないので、題名だけ使う
     async unfurl(url) { return { ...await tool('link_meta', { url }), icon: null, image: null }; },
