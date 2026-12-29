@@ -1,5 +1,6 @@
 // エージェント向けの MCP サーバー（Streamable HTTP、POST /mcp に JSON-RPC、返事は JSON）。
 // OAuth（src/worker.ts の OAuthProvider）を通ったリクエストだけが来る。ctx.props.email の人の Durable Object を読み書きする。
+// map_open は MCP Apps の画面（page/app.*）を Claude の会話の中に出す。画面は map_load・map_save・link_meta を呼んで読み書きする。
 // 道具はマップ（箇条書きで見る・操作を当てる）と紐付け。やること（ToDo）はマップのノードとして持つ。日付を省くと東京の今日。
 import { newMap, outline, normalize, OPS } from '@t-nakatani/mindmap-core';
 import type { MindMap } from '@t-nakatani/mindmap-core';
@@ -14,8 +15,16 @@ const mapName = (day: string) => `daily-${day}`;
 
 const DAY = { type: 'string', description: '日付（YYYY-MM-DD）。省くと今日（東京）' };
 // マップの道具だけは day に long を渡すと、日付をまたいで続く長期マップ（daily-long）を指す
+// 画面専用の道具。visibility が app なので、対応するホストではエージェントに見えない
+const APP_ONLY = { ui: { visibility: ['app'] } };
+const UI_URI = 'ui://daily-todo/map.html';
+const UI_RESOURCE = { uri: UI_URI, name: 'map', title: 'ToDo マップ', description: '日次マインドマップの画面', mimeType: 'text/html;profile=mcp-app' };
 const MAP_DAY = { type: 'string', description: '日付（YYYY-MM-DD）か long（長期マップ）。省くと今日（東京）' };
 const TOOLS = [
+  { name: 'map_open', title: 'ToDo マップ', description: '会話の中に、その日のマインドマップ（day に long で長期マップ）の画面を出す。人が見て、そのまま編集できる。「ToDo を開いて」「マップを見せて」のときに使う。自分が読むだけなら map_show。', inputSchema: { type: 'object', properties: { day: MAP_DAY } },
+    annotations: { readOnlyHint: true },
+    // openai/ui の global は、Claude の Artifacts のページから直接開くための印
+    _meta: { ui: { resourceUri: UI_URI }, 'openai/ui': { entrypoints: [{ type: 'global' }] } } },
   { name: 'map_show', description: 'その日のマインドマップ（day に long で長期マップ）を箇条書きで見る。括弧の中がノードの ID。', inputSchema: { type: 'object', properties: { day: MAP_DAY } },
     annotations: { readOnlyHint: true } },
   { name: 'map_op', description: [
@@ -41,13 +50,22 @@ const TOOLS = [
     status: { type: 'string', enum: ['wait', 'work', 'done'] } }, required: ['node', 'project', 'status'] } },
   { name: 'link_remove', description: 'ノードの紐付けを外す。', inputSchema: { type: 'object', properties: { day: MAP_DAY, node: { type: 'string' } }, required: ['node'] },
     annotations: { destructiveHint: true } },
+  { name: 'map_load', description: 'map_open の画面専用。マップを丸ごと読む。known と同じ版なら中身を省く。', inputSchema: { type: 'object', properties: { day: MAP_DAY, known: { type: 'number' } } },
+    annotations: { readOnlyHint: true }, _meta: APP_ONLY },
+  { name: 'map_save', description: 'map_open の画面専用。画面で編集したマップを丸ごと書く。エージェントは map_op を使う。', inputSchema: { type: 'object', properties: { day: MAP_DAY, baseVersion: { type: 'number' }, map: { type: 'object' } }, required: ['day', 'baseVersion', 'map'] },
+    _meta: APP_ONLY },
+  { name: 'link_meta', description: 'map_open の画面専用。リンク先の題名を読む。', inputSchema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
+    annotations: { readOnlyHint: true, openWorldHint: true }, _meta: APP_ONLY },
 ];
 
 class ToolError extends Error {}
 
+/** 道具の返事。data があれば structuredContent としても返す（画面が読む） */
+type Reply = string | { text: string; data: Record<string, unknown> };
+
 type Store = (path: string, init?: RequestInit) => Promise<Response>;
 
-async function call(store: Store, name: string, a: Record<string, any>): Promise<string> {
+async function call(store: Store, name: string, a: Record<string, any>): Promise<Reply> {
   const day = typeof a.day === 'string' && a.day ? a.day : todayTokyo();
   const body = async (r: Response) => {
     const data = await r.json().catch(() => ({})) as any;
@@ -68,7 +86,37 @@ async function call(store: Store, name: string, a: Record<string, any>): Promise
     const m = normalize((await r.json()) as MindMap);
     return new Map(m.nodes.map(n => [n.id, n.text] as [string, string]));
   };
+  const appDay = () => {
+    if (day !== 'long' && !/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new ToolError(`日付は 2026-11-27 の形か long で書いてください: ${day}`);
+    return day;
+  };
   switch (name) {
+    case 'map_open': {
+      // 省いた日付はここで決める。あとで会話を開き直しても、同じ日のマップが出る
+      const d = appDay();
+      const text = await call(store, 'map_show', { day: d }) as string;
+      return { text, data: { day: d, outline: text } };
+    }
+    case 'map_load': {
+      const d = appDay();
+      const r = await store(`/api/mindmap/map?name=${mapName(d)}`);
+      if (r.status === 404) return { text: 'まだありません', data: { day: d, version: 0, map: null } };
+      const { version, name: _n, ...map } = await body(r);
+      return { text: `版 ${version}`, data: a.known === version ? { day: d, version } : { day: d, version, map } };
+    }
+    case 'map_save': {
+      const r = await send('PUT', `/api/mindmap/map?name=${mapName(appDay())}`, { baseVersion: a.baseVersion, map: a.map });
+      if (r.status === 409) {
+        const now = await r.json() as any;
+        return { text: '別の場所で更新されています', data: { conflict: true, version: now.version, map: now.map } };
+      }
+      const { version } = await body(r);
+      return { text: `保存しました（版 ${version}）`, data: { ok: true, version } };
+    }
+    case 'link_meta': {
+      const m = await body(await store(`/api/mindmap/unfurl?url=${encodeURIComponent(String(a.url ?? ''))}`));
+      return { text: m.title || '', data: m };
+    }
     case 'link_list': return links(await body(await store(`/api/links?day=${encodeURIComponent(day)}`)), await nodeNames());
     case 'link_set': case 'link_remove': {
       const names = await nodeNames();
@@ -116,8 +164,8 @@ async function call(store: Store, name: string, a: Record<string, any>): Promise
 function rpc(id: unknown, result: unknown) { return { jsonrpc: '2.0', id, result }; }
 function rpcError(id: unknown, code: number, message: string) { return { jsonrpc: '2.0', id: id ?? null, error: { code, message } }; }
 
-/** POST /mcp を受ける。store は、その人の Durable Object へ API を投げる関数。 */
-export async function handleMcp(request: Request, store: Store): Promise<Response> {
+/** POST /mcp を受ける。store は、その人の Durable Object へ API を投げる関数。appHtml は、map_open の画面（1ファイルの HTML）を読む関数。 */
+export async function handleMcp(request: Request, store: Store, appHtml: () => Promise<string>): Promise<Response> {
   if (request.method === 'GET') return new Response(null, { status: 405, headers: { Allow: 'POST' } }); // SSE の配信はしない
   if (request.method === 'DELETE') return new Response(null, { status: 204 });
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
@@ -126,14 +174,14 @@ export async function handleMcp(request: Request, store: Store): Promise<Respons
   const batch = Array.isArray(msg);
   const out: unknown[] = [];
   for (const m of batch ? msg : [msg]) {
-    const r = await one(m, store);
+    const r = await one(m, store, appHtml);
     if (r) out.push(r);
   }
   if (!out.length) return new Response(null, { status: 202 });
   return Response.json(batch ? out : out[0], { headers: { 'Cache-Control': 'no-store' } });
 }
 
-async function one(m: any, store: Store): Promise<unknown | null> {
+async function one(m: any, store: Store, appHtml: () => Promise<string>): Promise<unknown | null> {
   if (!m || m.jsonrpc !== '2.0' || typeof m.method !== 'string') return rpcError(m?.id, -32600, '不正なリクエストです');
   if (m.id === undefined) return null; // 通知（notifications/initialized など）
   switch (m.method) {
@@ -141,9 +189,9 @@ async function one(m: any, store: Store): Promise<unknown | null> {
       const asked = m.params?.protocolVersion;
       return rpc(m.id, {
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
-        capabilities: { tools: {} },
+        capabilities: { tools: {}, resources: {} },
         serverInfo: SERVER,
-        instructions: 'ログインした本人の日次マインドマップ。ToDo・やることはマップのノードのこと（「ToDo を見て」は map_show、「ToDo を足して」は map_op の add）。日付は YYYY-MM-DD、省くと東京の今日。マップを触る前に map_show で名前と ID を確かめる。削除は頼まれたときだけ。',
+        instructions: 'ログインした本人の日次マインドマップ。ToDo・やることはマップのノードのこと（「ToDo を見て」は map_show、「ToDo を開いて・見せて」は map_open で画面を出す、「ToDo を足して」は map_op の add）。日付は YYYY-MM-DD、省くと東京の今日。マップを触る前に map_show で名前と ID を確かめる。削除は頼まれたときだけ。',
       });
     }
     case 'ping': return rpc(m.id, {});
@@ -151,13 +199,21 @@ async function one(m: any, store: Store): Promise<unknown | null> {
     case 'tools/call': {
       const name = m.params?.name, args = m.params?.arguments || {};
       try {
-        return rpc(m.id, { content: [{ type: 'text', text: await call(store, name, args) }] });
+        const got = await call(store, name, args);
+        return rpc(m.id, typeof got === 'string' ? { content: [{ type: 'text', text: got }] }
+          : { content: [{ type: 'text', text: got.text }], structuredContent: got.data });
       } catch (e) {
         if (e instanceof ToolError) return rpc(m.id, { content: [{ type: 'text', text: e.message }], isError: true });
         throw e;
       }
     }
-    case 'resources/list': return rpc(m.id, { resources: [] });
+    case 'resources/list': return rpc(m.id, { resources: [UI_RESOURCE] });
+    case 'resources/templates/list': return rpc(m.id, { resourceTemplates: [] });
+    case 'resources/read': {
+      if (m.params?.uri !== UI_URI) return rpcError(m.id, -32002, `知らない資源です: ${m.params?.uri}`);
+      // 画面は1ファイルで外から何も読まないので、csp は既定（すべて止める）のまま
+      return rpc(m.id, { contents: [{ uri: UI_URI, mimeType: UI_RESOURCE.mimeType, text: await appHtml(), _meta: { ui: { prefersBorder: true } } }] });
+    }
     case 'prompts/list': return rpc(m.id, { prompts: [] });
   }
   return rpcError(m.id, -32601, `知らないメソッドです: ${m.method}`);

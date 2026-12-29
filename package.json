@@ -11,7 +11,7 @@
     "types": "mise exec -- cf workers types",
     "typecheck": "npm run types && tsc -p tsconfig.json",
     "cli": "cargo run --release --quiet --manifest-path cli/Cargo.toml --",
-    "test": "node --test packages/*/test/*.test.mjs"
+    "test": "node --test packages/*/test/*.test.mjs apps/*/test/*.test.mjs"
   },
   "engines": {
     "node": ">=23.6"
