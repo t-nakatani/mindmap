@@ -30,7 +30,7 @@ let now = null;
 const unsent = new Map();
 function drawNotice() {
   const [day, left] = unsent.entries().next().value || [];
-  const n = left ? { text: `${day === 'long' ? '長期マップ' : label(day)}の変更を保存できませんでした: ${left.why}`, again: () => resend(day) } : now;
+  const n = left ? { text: `${day === 'long' ? '長期マップ' : label(day)}の変更を保存できませんでした: ${left.why}`, again: () => (day === current && !map.store ? show(day) : resend(day)) } : now;
   $('notice').hidden = !n;
   $('notice-text').textContent = n?.text || '';
   $('retry').hidden = !n?.again;
@@ -50,6 +50,11 @@ async function resend(day) {
 }
 
 // ---------- 保存（<mind-map> の store） ----------
+// 日ごとの、返事を待っている保存。日を離れるときは <mind-map> が返事のあとに続きを送るので、続きが無くなるまで待つ
+const saving = new Map();
+async function settle(day) {
+  while (saving.has(day)) { await saving.get(day); await new Promise(r => setTimeout(r)); }
+}
 let onScreen = true;
 new IntersectionObserver(es => { onScreen = es.at(-1).isIntersecting; }).observe(map);
 
@@ -57,7 +62,12 @@ function toolStore(day, first) {
   let known = first.version;
   const store = {
     async load() { return first.map ? { map: first.map, version: first.version } : null; },
-    async save(m, baseVersion) {
+    save(m, baseVersion) {
+      const sent = store.send(m, baseVersion).finally(() => { if (saving.get(day) === sent) saving.delete(day); });
+      saving.set(day, sent);
+      return sent;
+    },
+    async send(m, baseVersion) {
       try {
         const res = await tool('map_save', { day, baseVersion, map: m });
         known = Math.max(known, res.version);
@@ -108,6 +118,10 @@ async function show(day) {
   notice('');
   map.store = null; // 書きかけは前の日へ送られる
   map.style.visibility = 'hidden'; // 読み終わるまで、前の日のマップを触れないようにする
+  // この日の保存が残っていたら、先に片付ける。送れないうちは、古い内容の上に編集しないようマップを出さない
+  await settle(day);
+  if (mine === turn && unsent.has(day)) await resend(day);
+  if (mine !== turn || unsent.has(day)) return;
   try {
     const first = await tool('map_load', { day });
     if (mine !== turn) return;
@@ -158,6 +172,7 @@ app.addEventListener('toolresult', r => {
   const day = r.structuredContent?.day;
   if (day) show(day); else notice(r.content?.[0]?.text || 'マップを開けませんでした', () => show(today()));
 });
-app.onteardown = async () => { await map.flush(); return {}; };
+// 閉じる前に、書きかけまで送り終える
+app.onteardown = async () => { const day = current; map.store = null; await settle(day); return {}; };
 await app.connect();
 fitHost();
