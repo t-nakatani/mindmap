@@ -25,9 +25,29 @@ async function tool(name, args) {
 }
 
 // ---------- 知らせ ----------
-let retry = null;
-function notice(text, again) { $('notice').hidden = !text; $('notice-text').textContent = text || ''; retry = again || null; }
-$('retry').onclick = () => { const f = retry; notice(''); f?.(); };
+// 今の日の知らせと、別の日へ移ったあとに保存できなかった分（日 → 書きかけ）。後者は、送り直せるまで出しておく
+let now = null;
+const unsent = new Map();
+function drawNotice() {
+  const [day, left] = unsent.entries().next().value || [];
+  const n = left ? { text: `${day === 'long' ? '長期マップ' : label(day)}の変更を保存できませんでした: ${left.why}`, again: () => resend(day) } : now;
+  $('notice').hidden = !n;
+  $('notice-text').textContent = n?.text || '';
+  $('retry').hidden = !n?.again;
+  $('retry').onclick = n?.again || null;
+}
+function notice(text, again) { now = text ? { text, again: again && (() => { notice(''); again(); }) } : null; drawNotice(); }
+async function resend(day) {
+  const left = unsent.get(day);
+  $('retry').disabled = true;
+  try {
+    const res = await tool('map_save', { day, baseVersion: left.baseVersion, map: left.map });
+    if (unsent.get(day) === left) unsent.delete(day);
+    if (res.conflict) notice(`${day === 'long' ? '長期マップ' : label(day)}は別の場所で先に更新されていたので、その最新を残しました`);
+  } catch (e) { left.why = e.message; }
+  $('retry').disabled = false;
+  drawNotice();
+}
 
 // ---------- 保存（<mind-map> の store） ----------
 let onScreen = true;
@@ -35,16 +55,18 @@ new IntersectionObserver(es => { onScreen = es.at(-1).isIntersecting; }).observe
 
 function toolStore(day, first) {
   let known = first.version;
-  return {
+  const store = {
     async load() { return first.map ? { map: first.map, version: first.version } : null; },
     async save(m, baseVersion) {
       try {
         const res = await tool('map_save', { day, baseVersion, map: m });
         known = Math.max(known, res.version);
-        notice('');
+        if (map.store === store) notice(res.conflict ? 'ほかで先に更新されていたので、最新を読み込みました。直前の変更は入っていないので、もう一度お願いします' : '');
+        else if (res.ok && unsent.delete(day)) drawNotice(); // 離れるときの続きの保存。先に送れなかった分も入っている
         return res;
       } catch (e) {
-        notice(`保存できませんでした: ${e.message}`, () => map.flush());
+        if (map.store !== store) { unsent.set(day, { map: m, baseVersion, why: e.message }); drawNotice(); } // もう別の日を見ている
+        else notice(`保存できませんでした: ${e.message}`, () => map.flush());
         return { error: e.message };
       }
     },
@@ -61,11 +83,13 @@ function toolStore(day, first) {
       };
       const timer = setInterval(poll, POLL_MS);
       document.addEventListener('visibilitychange', poll);
-      return () => { closed = true; clearInterval(timer); document.removeEventListener('visibilitychange', poll); };
+      map.addEventListener('pointerenter', poll); // 触る直前に最新にして、ぶつかりを減らす
+      return () => { closed = true; clearInterval(timer); document.removeEventListener('visibilitychange', poll); map.removeEventListener('pointerenter', poll); };
     },
     // アイコンと画像は外のサイトにあって Claude の中では読めないので、題名だけ使う
     async unfurl(url) { return { ...await tool('link_meta', { url }), icon: null, image: null }; },
   };
+  return store;
 }
 
 // ---------- 日付 ----------
