@@ -105,7 +105,12 @@ const mcp = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext & { props: Props }): Promise<Response> {
     const email = ctx.props?.email;
     if (!email) return Response.json({ error: 'トークンに人が結び付いていません' }, { status: 401 });
-    return handleMcp(request, storeFor(env, email, new URL(request.url).origin));
+    const origin = new URL(request.url).origin;
+    return handleMcp(request, storeFor(env, email, origin), async () => {
+      const r = await env.ASSETS.fetch(new URL('/assets/mcp-app', origin)); // public/assets/mcp-app.html
+      if (!r.ok) throw new Error(`画面を読めませんでした（${r.status}）`);
+      return r.text();
+    });
   },
 };
 

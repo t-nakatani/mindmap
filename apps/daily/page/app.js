@@ -1,0 +1,138 @@
+// Claude の会話の中に出すマップの画面（MCP Apps）。道具 map_open が出す。
+// ページ（main.js）との違いは保存の通り道だけで、HTTP の代わりに MCP の道具（map_load・map_save・link_meta）を Claude 経由で呼ぶ。
+// ログインは要らない（コネクタの OAuth で本人が決まっている）。
+import { App } from '@modelcontextprotocol/ext-apps';
+import { defineMindMap } from '@t-nakatani/mindmap-element';
+defineMindMap();
+
+const SITE = 'https://daily-todo.tomoya-12.workers.dev';
+const POLL_MS = 10000; // Claude やほかの画面での変更を読みに行く間隔
+const $ = id => document.getElementById(id);
+const map = $('map');
+const WD = ['日', '月', '火', '水', '木', '金', '土'];
+// 道具の「今日」と同じ、東京の日付
+const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
+const utc = day => new Date(day + 'T00:00:00Z');
+const addDays = (day, n) => { const d = utc(day); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const label = day => { const d = utc(day); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}（${WD[d.getUTCDay()]}）`; };
+
+const app = new App({ name: 'daily-todo-map', version: '1.0.0' }, { availableDisplayModes: ['inline', 'fullscreen'] });
+
+async function tool(name, args) {
+  const r = await app.callServerTool({ name, arguments: args });
+  if (r.isError || !r.structuredContent) throw new Error(r.content?.[0]?.text || '返事がありません');
+  return r.structuredContent;
+}
+
+// ---------- 知らせ ----------
+let retry = null;
+function notice(text, again) { $('notice').hidden = !text; $('notice-text').textContent = text || ''; retry = again || null; }
+$('retry').onclick = () => { const f = retry; notice(''); f?.(); };
+
+// ---------- 保存（<mind-map> の store） ----------
+let onScreen = true;
+new IntersectionObserver(es => { onScreen = es.at(-1).isIntersecting; }).observe(map);
+
+function toolStore(day, first) {
+  let known = first.version;
+  return {
+    async load() { return first.map ? { map: first.map, version: first.version } : null; },
+    async save(m, baseVersion) {
+      try {
+        const res = await tool('map_save', { day, baseVersion, map: m });
+        known = Math.max(known, res.version);
+        notice('');
+        return res;
+      } catch (e) {
+        notice(`保存できませんでした: ${e.message}`, () => map.flush());
+        return { error: e.message };
+      }
+    },
+    subscribe(cb) {
+      let busy = false;
+      const poll = async () => {
+        if (busy || document.hidden || !onScreen) return;
+        busy = true;
+        try {
+          const got = await tool('map_load', { day, known });
+          if (got.map && got.version > known) { known = got.version; cb(got); }
+        } catch { /* 次の回でまた読む */ } finally { busy = false; }
+      };
+      const timer = setInterval(poll, POLL_MS);
+      document.addEventListener('visibilitychange', poll);
+      return () => { clearInterval(timer); document.removeEventListener('visibilitychange', poll); };
+    },
+    // アイコンと画像は外のサイトにあって Claude の中では読めないので、題名だけ使う
+    async unfurl(url) { return { ...await tool('link_meta', { url }), icon: null, image: null }; },
+  };
+}
+
+// ---------- 日付 ----------
+let current = null, lastDay = null, turn = 0;
+async function show(day) {
+  const mine = ++turn;
+  if (day !== 'long') lastDay = day;
+  current = day;
+  const long = day === 'long';
+  $('tab-day').setAttribute('aria-selected', String(!long));
+  $('tab-long').setAttribute('aria-selected', String(long));
+  $('prev').disabled = $('next').disabled = long;
+  $('today').hidden = long;
+  if (day === today()) $('today').setAttribute('aria-current', 'date'); else $('today').removeAttribute('aria-current');
+  $('title').textContent = long ? '長期マップ' : label(day);
+  notice('');
+  map.store = null; // 書きかけは前の日へ送られる
+  map.style.visibility = 'hidden'; // 読み終わるまで、前の日のマップを触れないようにする
+  try {
+    const first = await tool('map_load', { day });
+    if (mine !== turn) return;
+    map.setAttribute('root-title', long ? '長期' : label(day));
+    map.store = toolStore(day, first);
+    map.style.visibility = '';
+  } catch (e) {
+    if (mine === turn) notice(`読み込めませんでした: ${e.message}`, () => show(day));
+  }
+}
+$('tab-long').onclick = () => { if (current !== 'long') show('long'); };
+$('tab-day').onclick = () => { if (current === 'long') show(lastDay || today()); };
+$('prev').onclick = () => show(addDays(current, -1));
+$('next').onclick = () => show(addDays(current, 1));
+$('today').onclick = () => { if (current !== today()) show(today()); };
+
+// ---------- リンク。枠の中からは直接開けないので、Claude に開いてもらう ----------
+const openUrl = url => { app.openLink({ url }).catch(() => {}); };
+window.open = url => { openUrl(String(url)); return null; };
+document.addEventListener('click', e => {
+  const a = e.composedPath().find(n => n instanceof HTMLAnchorElement && n.href);
+  if (a) { e.preventDefault(); openUrl(a.href); }
+});
+$('browser').onclick = () => openUrl(`${SITE}/${current || 'today'}`);
+$('expand').onclick = () => app.requestDisplayMode({ mode: 'fullscreen' }).catch(() => {});
+
+// ---------- Claude の見た目と大きさに合わせる ----------
+// 色は prefers-color-scheme で切り替わる作りなので、OS ではなく Claude の明暗に合うよう、その条件を書き換える
+const darkRules = [document, map.shadowRoot].flatMap(root => [...root.styleSheets]).flatMap(s => [...s.cssRules])
+  .filter(r => r instanceof CSSMediaRule && r.media.mediaText.includes('prefers-color-scheme'));
+let full = null;
+function fitHost() {
+  const c = app.getHostContext() || {};
+  if (c.theme) for (const r of darkRules) r.media.mediaText = c.theme === 'dark' ? 'all' : 'not all';
+  const now = c.displayMode === 'fullscreen';
+  document.body.classList.toggle('full', now);
+  map.shadowRoot.getElementById('edit-bar').hidden = !now; // 会話の中は低いので、配置などのツールバーは大きく開いたときだけ出す
+  const h = c.containerDimensions?.height;
+  if (now && h) document.body.style.setProperty('--app-height', `${h}px`); else document.body.style.removeProperty('--app-height');
+  const i = c.safeAreaInsets;
+  document.body.style.padding = i ? `${i.top}px ${i.right}px ${i.bottom}px ${i.left}px` : '';
+  $('expand').hidden = now || !c.availableDisplayModes?.includes('fullscreen');
+  if (full !== null && full !== now && map.store) requestAnimationFrame(() => map.fit());
+  full = now;
+}
+app.addEventListener('hostcontextchanged', fitHost);
+app.addEventListener('toolresult', r => {
+  const day = r.structuredContent?.day;
+  if (day) show(day); else notice(r.content?.[0]?.text || 'マップを開けませんでした', () => show(today()));
+});
+app.onteardown = async () => { await map.flush(); return {}; };
+await app.connect();
+fitHost();
