@@ -167,7 +167,9 @@ printf -- '- 法務\n- 技術\n' | mindmap import - --under リスク   # 標準
 
 ## 中身（変更するとき）
 
-- 画面のデザインは Figma の [Mind Map — UI](https://www.figma.com/design/qOSm5azBhDhv6g30qS23aS) が正。色・余白・角丸は Figma の変数と同じ名前の CSS 変数（`:root` の `--color-*`・`--space-*`・`--radius-*`）だけを使い、値を直接書かない。画面を変えるときは Figma の Screens と Components を先に直す（Figma の MCP で読み書きできる）。
+- 画面のデザインは、全アプリ共通のデザインシステム [個人アプリ デザイン](https://claude.ai/artifact/9tE6cKnDPhNGpbeJtW7Nfg) で管理する（閲覧は持ち主のみ）。画面を変える前に、その README と「画面案の一覧」を読む。新しい画面案は Claude のデザインキャンバスに描き、一覧に足す。
+  値が食い違うときは、動いているコードを正として、デザインシステムのほうを直す。コードでは CSS 変数（`:root` の `--color-*`・`--space-*`・`--radius-*`）だけを使い、値を直接書かない。
+  以前の Figma（[Mind Map — UI](https://www.figma.com/design/qOSm5azBhDhv6g30qS23aS)）は更新しない。コードのコメントにある「Figma: …」は、そこでの部品名を指す。
 - `public/index.html`: ページ。1ファイルで依存なし。読み書きは `/api/map`（版番号つき）、変更は `/api/ws`（WebSocket）で受ける。共有された領域は `?space=` を付けて開き、閲覧のみになる。
 - `src/worker.ts`: 入口。ページは静的アセット（`public/`）が配る。`/api/` は、名簿 `main` で権限を確かめてから、領域の Durable Object へ渡す。
 - `src/auth.ts`: Google ログイン（ブラウザ）、CLI のログイン（`mindmap login`）とそのトークン、`API_TOKEN` の確認。セッションと CLI のトークンはアカウント ID を持つ。名簿 `main` の中で動く。
