@@ -115,12 +115,14 @@ CLI は `mindmap login` でつなぐ。仕組みは OAuth の認可コード + P
 
 ## デザイン
 
-画面のデザインは Figma の [Mind Map — UI](https://www.figma.com/design/qOSm5azBhDhv6g30qS23aS) で管理する。
+画面のデザインは、全アプリ共通のデザインシステム [個人アプリ デザイン](https://claude.ai/artifact/9tE6cKnDPhNGpbeJtW7Nfg) で管理する（閲覧は持ち主のみ）。
 
-- Foundations: 色（Light / Dark）・文字・余白・角丸・影。変数名は `public/index.html` の `:root` の CSS 変数と同じ（`color/bg/canvas` → `--color-bg-canvas`）。
-- Components: アイコン、ボタン類、ノード・折りたたみ・ボード、ツールバー、パネル。
-- Screens: ライト・ダーク・ヘルプ・共有・閲覧のみ・ログイン・スマホの画面。
-- 画面を変えるときは、Figma の変数と画面を先に直し、同じ値をコードへ写す。色や余白は CSS 変数だけを使い、値を直接書かない。
+- 色・文字・余白・角丸・影と部品: テーマは「日次ToDo ライト」「日次ToDo ダーク」。値は `packages/mindmap-element` と `apps/daily` のコードから写してある。
+- 画面案の一覧: これまでの案と、採用・不採用の状態。
+- 画面を変えるときは、先にこの2つを読み、新しい画面案を一覧に足す。値が食い違うときは、動いているコードを正とする。
+- コードでは CSS 変数（`public/index.html` の `:root` など）だけを使い、値を直接書かない。
+
+以前使っていた Figma の [Mind Map — UI](https://www.figma.com/design/qOSm5azBhDhv6g30qS23aS) は更新しない。コードのコメントにある「Figma: …」は、そこでの部品名を指す。
 
 ## 中身
 
